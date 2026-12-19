@@ -1,0 +1,80 @@
+name: Release
+
+# Builds the installers on each operating system when a version tag (v1.0.0, ...) is pushed, checks that each packaged
+# application starts and works, and attaches the installers to the GitHub release of that tag.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            installer: app/build/compose/binaries/main/msi/*.msi
+            launcher: app/build/compose/binaries/main/app/SEPA Ledger/SEPA Ledger.exe
+          - os: macos-latest
+            installer: app/build/compose/binaries/main/dmg/*.dmg
+            launcher: app/build/compose/binaries/main/app/SEPA Ledger.app/Contents/MacOS/SEPA Ledger
+          - os: ubuntu-latest
+            installer: app/build/compose/binaries/main/deb/*.deb
+            launcher: app/build/compose/binaries/main/app/SEPA Ledger/bin/SEPA Ledger
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Check that the tag matches the version in gradle.properties
+        shell: bash
+        run: |
+          version=$(grep '^version=' gradle.properties | cut -d= -f2)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in gradle.properties"
+            exit 1
+          fi
+
+      - name: Test and package
+        run: ./gradlew check packageDistributionForCurrentOS
+
+      - name: Self-check the packaged application
+        shell: bash
+        run: '"${{ matrix.launcher }}" --self-check'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.os }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: installers/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

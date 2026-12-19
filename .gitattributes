@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+# The official ISO 20022 schemas are kept byte for byte as published (CRLF line endings).
+*.xsd -text

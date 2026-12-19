@@ -1,0 +1,8 @@
+# Overrides on top of detekt's default configuration (buildUponDefaultConfig = true).
+
+style:
+  ReturnCount:
+    # Use cases check their business rules one after the other with early returns
+    # (`?: return failure(...)`), which reads top to bottom like the rules themselves.
+    max: 5
+    excludeGuardClauses: true

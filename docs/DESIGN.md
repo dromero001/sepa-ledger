@@ -1,0 +1,86 @@
+# SEPA Ledger — design
+
+Desktop application to manage bank accounts with a **double-entry ledger** and **SEPA credit transfers**, built as a
+portfolio project to show the things banks care about: money that never goes out of balance, real industry standards
+(IBAN, BIC, ISO 20022), idempotent operations, a complete audit log and well-tested, cleanly separated code.
+
+Owner decisions (19/12/2026): Kotlin + Compose Multiplatform Desktop; code, README and UI in English, with a Spanish
+`LEEME.md`; first a solid core (v1), then more SEPA messages.
+
+## v1 scope
+
+1. **Accounts**
+   - Own accounts: name, IBAN, BIC, currency (EUR only in v1), opening balance.
+   - Counterparties (the parties we pay): name, IBAN, optional BIC.
+   - IBAN validation (ISO 13616: country length table, mod-97 check digits) and BIC validation (ISO 9362 format),
+     with readable error messages; IBANs shown in groups of four.
+2. **Double-entry ledger**
+   - Every money movement is a **journal entry** with two or more postings whose amounts sum to zero; an entry that does
+     not balance cannot be created.
+   - Balances are derived from postings, never stored as a mutable number. The ledger is **append-only**: a mistake is
+     fixed with a reversing entry, never by editing or deleting.
+   - Internal accounts the ledger needs: a "SEPA clearing" account for outgoing transfers in flight, and an opening
+     balance equity account.
+3. **SEPA credit transfers (SCT)**
+   - Create a transfer: debtor (own account), creditor (counterparty), amount, remittance information (140 chars,
+     SEPA character set), end-to-end id, requested execution date.
+   - **Idempotency**: each request carries an idempotency key; repeating it returns the original transfer and never
+     posts twice.
+   - **State machine**: `DRAFT → SUBMITTED → SENT → SETTLED`, or `→ REJECTED` (with an ISO reason code) from `SUBMITTED`
+     or `SENT`. Illegal transitions are rejected.
+     - SUBMITTED: funds reserved — entry debtor → SEPA clearing (rejected if the available balance is insufficient).
+     - SETTLED: entry SEPA clearing → external (out of our books).
+     - REJECTED after funds were reserved: reversing entry back to the debtor.
+   - **pain.001.001.09 export**: the selected SUBMITTED transfers of one debtor account in one batch file (Group
+     Header, Payment Information, Credit Transfer Transaction Information), validated against the official XSD
+     before writing; exporting marks them SENT.
+   - Settling or rejecting a SENT transfer is done by the user in v1 (camt.053 / pain.002 import comes later).
+4. **Audit log**
+   - Every command (who, when, what, result) is recorded in an append-only audit log, viewable and exportable to CSV.
+5. **Desktop UI** (Compose Desktop, Material 3, light/dark)
+   - Accounts list with balances; account detail with its postings (running balance).
+   - Counterparties; new transfer form with live IBAN/BIC/amount validation; transfers list with state filters and
+     actions (submit, export batch, mark settled, reject).
+   - Audit log view.
+   - Demo data generator (invented names; valid test IBANs) so a reviewer can try it in one click.
+6. **Delivery**
+   - Installers built by `jpackage` (Windows .msi, macOS .dmg, Linux .deb) attached to GitHub Releases by CI.
+   - GitHub Actions: build, tests and coverage on every push; release on tags.
+
+Out of v1 (roadmap): camt.053 statement import and reconciliation, pain.002 status reports, SEPA Direct Debit
+(pain.008), multi-currency, user accounts and roles, REST API.
+
+## Architecture
+
+Hexagonal, in Gradle modules so the boundaries are enforced by the build:
+
+```
+domain/        pure Kotlin: Money, Iban, Bic, Account, JournalEntry, Posting, Transfer (state machine),
+               errors as sealed types. No framework, no I/O.
+application/   use cases (CreateTransfer, SubmitTransfer, ExportBatch, SettleTransfer, RejectTransfer, …), queries
+               for the screens, demo data, ports (repositories, clock, id generator, audit log, file writers).
+               Transactions and idempotency here.
+infrastructure/persistence: SQLite through Exposed (or plain JDBC), Flyway migrations; one transaction per use case.
+infrastructure/iso20022:    pain.001.001.09 writer + XSD validation (official schema in resources).
+app/           Compose Desktop UI (view models + screens) and the dependency wiring (app.wiring).
+architecture-tests/  Konsist tests of the dependency rules and conventions (ADR 9).
+```
+
+The words of the domain are defined in [GLOSSARY.md](GLOSSARY.md).
+
+Key decisions (each one gets an ADR in `docs/adr/`):
+
+- **Money**: `BigDecimal` with scale 2 for EUR, `HALF_EVEN` only where rounding is unavoidable; amounts are never
+  `Double`. A `Money` type carries amount + currency; adding two currencies is a compile-time-visible error path.
+- **Append-only ledger**: balances computed from postings (with an index), reversals instead of updates.
+- **Idempotency** by key stored with a unique constraint and the original response.
+- **SQLite file database** in the user's app data folder: a desktop app needs no server; migrations keep upgrades safe.
+- **Time**: an injected `Clock`; timestamps in UTC, shown in local time; execution dates as `LocalDate`.
+
+## Quality
+
+- Test-first. Unit tests for the domain (including property-based tests for Money and the ledger invariant: every
+  entry sums to zero and the sum of all balances is zero), use-case tests with in-memory adapters, integration tests
+  for SQLite and for pain.001 against the XSD, and UI tests for the main flows (Compose UI test).
+- Static analysis (detekt, ktlint) and coverage (Kover) in CI.
+- README with screenshots, architecture diagram, how to run, how to verify a pain.001 file; ADRs; CHANGELOG.

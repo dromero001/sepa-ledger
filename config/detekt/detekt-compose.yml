@@ -1,0 +1,25 @@
+# Extra overrides for the Compose module (app), on top of detekt.yml. Each one follows the Compose API guidelines.
+
+naming:
+  FunctionNaming:
+    # Composable functions are nouns in PascalCase, like the UI elements they emit.
+    ignoreAnnotated: ['Composable']
+
+complexity:
+  LongMethod:
+    # A screen's layout reads best as one composable; logic lives in the view models, which keep the default.
+    ignoreAnnotated: ['Composable']
+  LongParameterList:
+    # Composables take their state and one callback per event, plus a Modifier.
+    ignoreAnnotated: ['Composable']
+  CyclomaticComplexMethod:
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    # A view model has one public function per thing the user can do on its screen.
+    allowedFunctionsPerClass: 15
+
+style:
+  MagicNumber:
+    # Sizes in dp, colours and weights are design values, named by where they are used.
+    ignoreAnnotated: ['Composable']
+    ignorePropertyDeclaration: true
