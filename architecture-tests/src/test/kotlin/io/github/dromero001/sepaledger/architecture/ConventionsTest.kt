@@ -60,6 +60,16 @@ class ConventionsTest {
     }
 
     @Test
+    fun `the language model adapters are named after the API they speak and implement the port`() {
+        Konsist
+            .scopeFromProduction("infrastructure/assistant")
+            .classes()
+            .filter { it.hasPublicOrDefaultModifier }
+            .withNameEndingWith("Model")
+            .assertTrue { it.hasParentWithName("LanguageModel") }
+    }
+
+    @Test
     fun `business rule errors are sealed types or data objects named after what went wrong`() {
         production.interfaces().withNameEndingWith("Error").assertTrue { error ->
             error.hasSealedModifier || error.name == "DomainError"
@@ -86,6 +96,9 @@ class ConventionsTest {
     private companion object {
         val portNames =
             setOf(
+                "AssistantSettingsSource",
+                "AssistantSettingsStore",
+                "LanguageModel",
                 "AuditLog",
                 "CurrentUser",
                 "IdGenerator",

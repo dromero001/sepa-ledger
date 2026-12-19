@@ -214,14 +214,21 @@ class DirectTransactionRunner : TransactionRunner {
         private set
     var rollbacks = 0
         private set
+    private var depth = 0
+
+    /** Whether a block is running in a transaction right now. */
+    val isActive: Boolean get() = depth > 0
 
     override fun <T> inTransaction(block: () -> T): T {
         transactions++
+        depth++
         return try {
             block()
         } catch (exception: Exception) {
             rollbacks++
             throw exception
+        } finally {
+            depth--
         }
     }
 }

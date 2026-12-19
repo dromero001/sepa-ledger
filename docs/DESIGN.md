@@ -47,6 +47,14 @@ Owner decisions (19/12/2026): Kotlin + Compose Multiplatform Desktop; code, READ
    - Installers built by `jpackage` (Windows .msi, macOS .dmg, Linux .deb) attached to GitHub Releases by CI.
    - GitHub Actions: build, tests and coverage on every push; release on tags.
 
+## Phase 3: optional assistant
+
+Owner decision (19/12/2026): AI help without forcing any particular AI. The assistant is optional (the application
+works fully without it), provider-neutral (any OpenAI-compatible server, local or cloud, or the Anthropic API, behind
+the `LanguageModel` port) and read-only: it explains rejected transfers and suggests a transfer from a pasted invoice,
+whose fields the domain checks before they fill in the form; the user always reviews and confirms. Details, data sent
+and the handling of the API key in [ADR 11](adr/0011-optional-provider-neutral-assistant.md).
+
 Out of v1 (roadmap): camt.053 statement import and reconciliation, pain.002 status reports, SEPA Direct Debit
 (pain.008), multi-currency, user accounts and roles, REST API.
 
@@ -62,6 +70,8 @@ application/   use cases (CreateTransfer, SubmitTransfer, ExportBatch, SettleTra
                Transactions and idempotency here.
 infrastructure/persistence: SQLite through Exposed (or plain JDBC), Flyway migrations; one transaction per use case.
 infrastructure/iso20022:    pain.001.001.09 writer + XSD validation (official schema in resources).
+infrastructure/assistant:   optional language model adapters (OpenAI-compatible, Anthropic) over the JDK HttpClient,
+                            and the assistant settings file (ADR 11).
 app/           Compose Desktop UI (view models + screens) and the dependency wiring (app.wiring).
 architecture-tests/  Konsist tests of the dependency rules and conventions (ADR 9).
 ```

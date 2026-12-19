@@ -5,6 +5,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+Phase 3: an optional, provider-neutral assistant that only suggests ([ADR 11](docs/adr/0011-optional-provider-neutral-assistant.md)).
+
+### Added
+
+- Built-in plain-language explanation and next step for every reject reason (`RejectionGuide`), shown by the new
+  *Explain* button of a rejected transfer, with or without an assistant.
+- Assistant settings screen: no provider (the default), any OpenAI-compatible Chat Completions server (OpenAI,
+  Mistral, Groq, OpenRouter, Ollama, LM Studio) or the Anthropic Messages API, with the base URL, model and optional
+  key the user types. Changes are audited without the key.
+- *Ask the assistant* in the explanation of a rejected transfer: the model receives the reason code and the facts of
+  the transfer, never names, IBANs or remittance information.
+- *Fill in from an invoice* on the new transfer form: the assistant's fields are checked by the domain's parsers, the
+  IBAN must belong to a known counterparty, a different name or BIC is flagged, and the user creates the draft as
+  usual. The audit log records the request without the text, and that a draft came from a suggestion.
+- `infrastructure:assistant`: the `LanguageModel` adapters over the JDK `HttpClient` and kotlinx.serialization's JSON
+  tree (no vendor SDK), with typed errors for timeouts, refused keys, rate limits, HTTP errors and malformed answers,
+  and the settings file, readable only by its owner; tested against a local stub HTTP server.
+- Architecture tests for the new module: no access from the application, no other adapter, only the JDK and
+  kotlinx.serialization, and every model class implements the port.
+- Screenshots of the assistant, rendered with a fake model; dialogs are now captured in screenshots too.
+
+### Changed
+
+- `CreateTransfer` carries `suggestedByAssistant`, which the audit log records.
+
 ## [1.0.0] - 2026-12-19
 
 The first complete version: the core (domain, use cases, SQLite, pain.001) and the desktop application, demo data,

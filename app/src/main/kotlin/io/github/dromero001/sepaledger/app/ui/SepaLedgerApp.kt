@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -36,6 +37,8 @@ import io.github.dromero001.sepaledger.app.ui.accounts.AccountDetailScreen
 import io.github.dromero001.sepaledger.app.ui.accounts.AccountDetailViewModel
 import io.github.dromero001.sepaledger.app.ui.accounts.AccountsScreen
 import io.github.dromero001.sepaledger.app.ui.accounts.AccountsViewModel
+import io.github.dromero001.sepaledger.app.ui.assistant.AssistantSettingsScreen
+import io.github.dromero001.sepaledger.app.ui.assistant.AssistantSettingsViewModel
 import io.github.dromero001.sepaledger.app.ui.audit.AuditLogScreen
 import io.github.dromero001.sepaledger.app.ui.audit.AuditLogViewModel
 import io.github.dromero001.sepaledger.app.ui.common.LocalZone
@@ -47,6 +50,7 @@ import io.github.dromero001.sepaledger.app.ui.counterparties.CounterpartiesViewM
 import io.github.dromero001.sepaledger.app.ui.theme.SepaLedgerTheme
 import io.github.dromero001.sepaledger.app.ui.transfers.NewTransferScreen
 import io.github.dromero001.sepaledger.app.ui.transfers.NewTransferViewModel
+import io.github.dromero001.sepaledger.app.ui.transfers.RejectionExplanationViewModel
 import io.github.dromero001.sepaledger.app.ui.transfers.TransfersScreen
 import io.github.dromero001.sepaledger.app.ui.transfers.TransfersViewModel
 import java.time.ZoneId
@@ -67,8 +71,10 @@ fun SepaLedgerApp(
     val accounts = remember { AccountsViewModel(services, worker, notices) }
     val counterparties = remember { CounterpartiesViewModel(services, worker, notices) }
     val transfers = remember { TransfersViewModel(services, worker, notices) }
+    val explanations = remember { RejectionExplanationViewModel(services, worker, notices) }
     val newTransfer = remember { NewTransferViewModel(services, worker, notices, newIdempotencyKey) }
     val auditLog = remember { AuditLogViewModel(services, worker, notices) }
+    val assistant = remember { AssistantSettingsViewModel(services, worker, notices) }
     var dark by remember(darkTheme) { mutableStateOf(darkTheme) }
     val screen by navigator.current.collectAsState()
     val notice by notices.current.collectAsState()
@@ -102,6 +108,9 @@ fun SepaLedgerApp(
                         ) { navigator.goTo(Screen.Transfers) }
                         RailItem("Audit log", Icons.AutoMirrored.Filled.List, screen == Screen.AuditLog) {
                             navigator.goTo(Screen.AuditLog)
+                        }
+                        RailItem("Assistant", Icons.Filled.Settings, screen == Screen.Assistant) {
+                            navigator.goTo(Screen.Assistant)
                         }
                         Spacer(Modifier.weight(1f))
                         Column(Modifier.padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -138,6 +147,7 @@ fun SepaLedgerApp(
                                 Screen.Transfers -> {
                                     TransfersScreen(
                                         transfers,
+                                        explanations,
                                         fileDialogs,
                                         onNewTransfer = { navigator.goTo(Screen.NewTransfer) },
                                     )
@@ -153,6 +163,10 @@ fun SepaLedgerApp(
 
                                 Screen.AuditLog -> {
                                     AuditLogScreen(auditLog, fileDialogs)
+                                }
+
+                                Screen.Assistant -> {
+                                    AssistantSettingsScreen(assistant)
                                 }
                             }
                         }

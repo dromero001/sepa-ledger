@@ -39,13 +39,39 @@ El libro se guarda en un fichero SQLite en la carpeta de datos de la aplicación
   Económico Europeo exigen la dirección postal estructurada de las partes (Reglamento UE 2023/1113).
 - **Registro de auditoría** de cada orden (quién, cuándo, qué y con qué resultado, también las rechazadas y las que
   fallan), con filtro y exportación a CSV.
+- **Asistente opcional, de cualquier proveedor**: un modelo de lenguaje a elección del usuario explica una
+  transferencia rechazada y lee una factura pegada para rellenar el formulario de nueva transferencia. Solo sugiere:
+  cada campo pasa por las mismas reglas del dominio que uno tecleado y el usuario revisa y crea el borrador. Por
+  defecto no hay ninguno configurado y la aplicación funciona entera sin él.
 - **Interfaz** Material 3 en claro y oscuro; los errores se muestran como mensajes, nunca como trazas, y el trabajo
   con la base de datos va en un hilo aparte para que la ventana no se congele.
+
+## Asistente opcional
+
+No se envía nada a ningún sitio hasta elegir un proveedor en la pantalla **Assistant**. Sin él, una transferencia
+rechazada sigue teniendo una explicación integrada de su código y un paso siguiente.
+
+- **Ollama** en el propio ordenador: proveedor *OpenAI-compatible*, URL `http://localhost:11434/v1`, modelo
+  `llama3.2` (u otro descargado con `ollama pull`), sin clave. Nada sale del ordenador.
+- **LM Studio**: *OpenAI-compatible*, `http://localhost:1234/v1`, el identificador del modelo que muestra, sin clave.
+- **OpenAI, Mistral, Groq, OpenRouter** u otra API de Chat Completions: *OpenAI-compatible*, su URL base (por ejemplo
+  `https://api.openai.com/v1`), el nombre del modelo y la clave.
+- **Anthropic**: proveedor *Anthropic*, `https://api.anthropic.com`, el nombre del modelo y la clave.
+
+Para explicar un rechazo solo se envían el código, el importe, la fecha, el país del banco de la contraparte y qué
+datos se dieron; nunca nombres, IBAN ni concepto. Para rellenar desde una factura se envía el texto pegado. La
+respuesta nunca se da por buena: cada campo se valida con los tipos del dominio, el IBAN debe ser de una contraparte
+existente y se avisa si el nombre o el BIC no coinciden con los suyos (el aspecto de una factura desviada). El
+asistente no puede crear, enviar ni cambiar nada; las peticiones quedan en el registro de auditoría sin el texto ni la
+respuesta. La configuración se guarda en `assistant.properties`, junto a la base de datos y legible solo por el
+usuario; la clave nunca entra en el libro, la auditoría ni los registros. Detalles en el
+[ADR 11](docs/adr/0011-optional-provider-neutral-assistant.md).
 
 ## Arquitectura
 
 Hexagonal, con un módulo de Gradle por capa: `domain` (sin dependencias), `application` (casos de uso, consultas y
-puertos), `infrastructure:persistence` (SQLite con JDBC y Flyway), `infrastructure:iso20022` (pain.001 y su XSD),
+puertos), `infrastructure:persistence` (SQLite con JDBC y Flyway), `infrastructure:iso20022` (pain.001 y su XSD), `infrastructure:assistant` (adaptadores de modelos de lenguaje y
+fichero de configuración del asistente),
 `app` (pantallas Compose, *view models* y la composición de los adaptadores) y `architecture-tests` (las reglas de
 arquitectura como pruebas con Konsist). Las decisiones están en [docs/adr](docs/adr) y el vocabulario del dominio, en
 el [glosario](docs/GLOSSARY.md).
@@ -58,17 +84,17 @@ el [glosario](docs/GLOSSARY.md).
 ./gradlew packageDistributionForCurrentOS  # instalador del sistema actual (msi, dmg o deb)
 ```
 
-`check` ejecuta 347 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite,
-de validación contra el XSD, de *view models*, de interfaz con Compose (sin pantalla) y de arquitectura. La cobertura
+`check` ejecuta 421 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite,
+de validación contra el XSD, de los adaptadores de modelos contra un servidor HTTP local de pega (sin red ni clave), de *view models*, de interfaz con Compose (sin pantalla) y de arquitectura. La cobertura
 de líneas es del 99 % en dominio, aplicación e infraestructura (regla: 95 %) y del 98 % en la interfaz (regla propia:
 90 %). La integración continua (GitHub Actions) ejecuta `check` en cada *push* y, con cada etiqueta `v*`, construye y
 comprueba los tres instaladores y los adjunta a la versión.
 
 ## Hoja de ruta
 
-camt.053 (extractos y conciliación), pain.002 (informes de estado), pain.008 (adeudos directos SEPA) y, en la fase 3,
-funciones opcionales de asistente con IA que lean el libro sin modificarlo nunca por su cuenta, sin atarse a ningún
-proveedor: el usuario elige el modelo (en la nube o local) y la aplicación funciona entera sin ninguno.
+camt.053 (extractos y conciliación), pain.002 (informes de estado), pain.008 (adeudos directos SEPA) y, para el
+asistente, guardar la clave en el llavero del sistema y responder preguntas sobre el libro con consultas de solo
+lectura.
 
 ## Licencia
 

@@ -1,7 +1,14 @@
 package io.github.dromero001.sepaledger.app.wiring
 
+import io.github.dromero001.sepaledger.application.AssistantUnavailable
+import io.github.dromero001.sepaledger.application.ConfigureAssistant
 import io.github.dromero001.sepaledger.application.DeliverPaymentFile
 import io.github.dromero001.sepaledger.application.ExportPain001Batch
+import io.github.dromero001.sepaledger.application.SuggestTransfer
+import io.github.dromero001.sepaledger.application.port.AssistantProvider
+import io.github.dromero001.sepaledger.application.port.AssistantSettings
+import io.github.dromero001.sepaledger.application.port.ModelError
+import io.github.dromero001.sepaledger.domain.shouldFail
 import io.github.dromero001.sepaledger.domain.shouldSucceed
 import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
 import io.github.dromero001.sepaledger.infrastructure.iso20022.Pain001Schema
@@ -35,6 +42,30 @@ class AppContainerTest {
             .execute()
             .first()
             .user shouldBe System.getProperty("user.name")
+    }
+
+    @Test
+    fun `starts with no assistant and keeps its settings beside the database, outside the ledger`() {
+        val database = folder.resolve("ledger.db")
+        val services = AppContainer.open(database).services
+        services.assistantSettings.load() shouldBe AssistantSettings.NONE
+        val local = AssistantSettings(AssistantProvider.OPENAI_COMPATIBLE, "http://localhost:11434/v1", "llama3.2", "")
+
+        services.configureAssistant.execute(ConfigureAssistant(local)).shouldSucceed()
+
+        AppContainer
+            .open(database)
+            .services.assistantSettings
+            .load() shouldBe local
+        folder.resolve("assistant.properties").exists() shouldBe true
+    }
+
+    @Test
+    fun `asks no model while no assistant is configured`() {
+        val services = AppContainer.open(folder.resolve("ledger.db")).services
+
+        services.suggestTransfer.execute(SuggestTransfer("Invoice 7")).shouldFail() shouldBe
+            AssistantUnavailable(ModelError.NotConfigured)
     }
 
     @Test

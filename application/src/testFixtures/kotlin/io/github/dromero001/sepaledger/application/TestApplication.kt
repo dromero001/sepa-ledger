@@ -32,6 +32,8 @@ class TestApplication(
     val paymentFileRenderer = RecordingPaymentFileRenderer()
     val paymentFiles = InMemoryPaymentFileWriter()
     val reports = InMemoryReportWriter()
+    val languageModel = FakeLanguageModel()
+    val assistantSettings = InMemoryAssistantSettingsStore()
     private val commands = CommandExecutor(transactions, auditLog, clock, currentUser)
 
     val openAccount = OpenAccountUseCase(accounts, ledger, ids, clock, commands)
@@ -60,6 +62,10 @@ class TestApplication(
     val listPaymentMessages = ListPaymentMessagesQuery(transactions, paymentMessages)
     val listAuditRecords = ListAuditRecordsQuery(transactions, auditLog)
     val exportAuditLog = ExportAuditLogUseCase(auditLog, reports, commands)
+    val explainRejection =
+        ExplainRejectionUseCase(transactions, accounts, counterparties, transfers, languageModel, commands)
+    val suggestTransfer = SuggestTransferUseCase(transactions, counterparties, languageModel, commands)
+    val configureAssistant = ConfigureAssistantUseCase(assistantSettings, commands)
     val demoData =
         DemoDataLoader(
             transactions,

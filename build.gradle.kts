@@ -9,6 +9,7 @@ dependencies {
     kover(project(":application"))
     kover(project(":infrastructure:persistence"))
     kover(project(":infrastructure:iso20022"))
+    kover(project(":infrastructure:assistant"))
 }
 
 kover {

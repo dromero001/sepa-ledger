@@ -36,7 +36,8 @@ data class TransferNotFound(
 ) : SubmitTransferError,
     ExportBatchError,
     SettleTransferError,
-    RejectTransferError {
+    RejectTransferError,
+    ExplainRejectionError {
     override val message = "There is no transfer $id"
 }
 

@@ -56,10 +56,12 @@ import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
 @Composable
 fun TransfersScreen(
     viewModel: TransfersViewModel,
+    explanations: RejectionExplanationViewModel,
     fileDialogs: FileDialogs,
     onNewTransfer: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
+    val explanation by explanations.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.refresh() }
 
     Column {
@@ -102,6 +104,7 @@ fun TransfersScreen(
                             onSubmit = { viewModel.submit(overview.transfer.id) },
                             onSettle = { viewModel.settle(overview.transfer.id) },
                             onReject = { viewModel.startRejecting(overview.transfer.id) },
+                            onExplain = { explanations.explain(overview) },
                         )
                     }
                 }
@@ -121,6 +124,7 @@ fun TransfersScreen(
     state.rejecting?.let { overview ->
         RejectDialog(overview, onReject = viewModel::reject, onDismiss = viewModel::cancelRejecting)
     }
+    explanation?.let { ExplanationDialog(it, onAsk = explanations::askAssistant, onDismiss = explanations::close) }
 }
 
 @Composable
@@ -131,6 +135,7 @@ private fun TransferRow(
     onSubmit: () -> Unit,
     onSettle: () -> Unit,
     onReject: () -> Unit,
+    onExplain: () -> Unit,
 ) {
     val transfer = overview.transfer
     val details = transfer.details
@@ -206,7 +211,14 @@ private fun TransferRow(
                         }
                     }
 
-                    TransferStatus.SETTLED, TransferStatus.REJECTED -> {}
+                    TransferStatus.REJECTED -> {
+                        TextButton(
+                            onClick = onExplain,
+                            modifier = Modifier.testTag("explain-${details.endToEndId}"),
+                        ) { Text("Explain") }
+                    }
+
+                    TransferStatus.SETTLED -> {}
                 }
             }
         }
@@ -297,4 +309,83 @@ private fun RejectDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun ExplanationDialog(
+    explanation: RejectionExplanationState,
+    onAsk: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val reason = checkNotNull(explanation.overview.transfer.rejectReason)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Why the transfer to ${explanation.overview.creditor.name} was rejected") },
+        text = {
+            Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("${reason.code}  ${reason.description}", fontWeight = FontWeight.SemiBold)
+                Text(explanation.guide.meaning, modifier = Modifier.testTag("explanation-meaning"))
+                Text("What you can do: ${explanation.guide.nextStep}", style = MaterialTheme.typography.bodyMedium)
+                AssistantExplanation(explanation)
+            }
+        },
+        confirmButton = {
+            if (explanation.assistantAvailable && explanation.assistantAnswer == null) {
+                Button(
+                    onClick = onAsk,
+                    enabled = !explanation.asking,
+                    modifier = Modifier.testTag("ask-assistant"),
+                ) { Text(if (explanation.asking) "Asking the assistant..." else "Ask the assistant") }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("close-explanation"),
+            ) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun AssistantExplanation(explanation: RejectionExplanationState) {
+    val hint = MaterialTheme.typography.bodySmall
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    when {
+        explanation.assistantAnswer != null -> {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("The assistant suggests", style = MaterialTheme.typography.labelLarge)
+                    Text(explanation.assistantAnswer, modifier = Modifier.testTag("assistant-answer"))
+                    Text("A suggestion only: check it before acting. Nothing was changed.", style = hint)
+                }
+            }
+        }
+
+        explanation.assistantError != null -> {
+            Text(
+                explanation.assistantError,
+                color = MaterialTheme.colorScheme.error,
+                style = hint,
+                modifier = Modifier.testTag("assistant-error"),
+            )
+        }
+
+        !explanation.assistantAvailable -> {
+            Text(
+                "For an explanation tailored to this transfer, configure an assistant under Assistant.",
+                style = hint,
+                color = muted,
+                modifier = Modifier.testTag("assistant-hint"),
+            )
+        }
+
+        else -> {
+            Text(
+                "The assistant receives the reason code and the facts of the transfer, never names or IBANs.",
+                style = hint,
+                color = muted,
+            )
+        }
+    }
 }

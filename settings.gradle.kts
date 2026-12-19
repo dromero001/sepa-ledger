@@ -26,6 +26,7 @@ include(
     ":application",
     ":infrastructure:persistence",
     ":infrastructure:iso20022",
+    ":infrastructure:assistant",
     ":app",
     ":architecture-tests",
 )

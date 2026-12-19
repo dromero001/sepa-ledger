@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":application"))
     implementation(project(":infrastructure:persistence"))
     implementation(project(":infrastructure:iso20022"))
+    implementation(project(":infrastructure:assistant"))
 
     implementation(composeDesktopForThisMachine)
     implementation(libs.compose.runtime)

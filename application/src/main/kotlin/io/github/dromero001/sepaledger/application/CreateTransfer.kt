@@ -32,6 +32,8 @@ data class CreateTransfer(
     val endToEndId: EndToEndId?,
     val remittanceInformation: RemittanceInformation?,
     val requestedExecutionDate: LocalDate,
+    /** Whether the user filled in the form from an assistant's suggestion, which the audit log records. */
+    val suggestedByAssistant: Boolean = false,
 ) {
     val details: TransferDetails
         get() =
@@ -101,7 +103,7 @@ class CreateTransferUseCase(
 
     fun execute(command: CreateTransfer): Outcome<CreateTransferError, Transfer> =
         commands
-            .execute(command, describe = ::summary) {
+            .execute(command, describe = { summary(it, command.suggestedByAssistant) }) {
                 val existing = transfers.findByIdempotencyKey(command.idempotencyKey)
                 when {
                     existing == null -> create(command)
@@ -136,10 +138,16 @@ class CreateTransferUseCase(
             ).mapError(CreateTransferError::InvalidTransfer)
             .map { transfer -> transfer.also(transfers::add) }
 
-    private fun summary(created: Created): String =
-        if (created.replayed) {
-            "Transfer ${created.transfer.id} already created with this key"
-        } else {
-            "Created transfer ${created.transfer.id} of ${created.transfer.details.amount}"
+    private fun summary(
+        created: Created,
+        suggestedByAssistant: Boolean,
+    ): String =
+        when {
+            created.replayed -> "Transfer ${created.transfer.id} already created with this key"
+            suggestedByAssistant -> "${createdSummary(created)}, filled in from the assistant's suggestion"
+            else -> createdSummary(created)
         }
+
+    private fun createdSummary(created: Created) =
+        "Created transfer ${created.transfer.id} of ${created.transfer.details.amount}"
 }

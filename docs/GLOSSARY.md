@@ -82,6 +82,17 @@ Packages are abbreviated: `domain.*` is `io.github.dromero001.sepaledger.domain.
 | **domain error** | A broken business rule, with a message that can be shown to the user as it is. | | exception | `DomainError`, the sealed `*Error` types |
 | **demo data** | Invented companies, the IBAN registry's example IBANs and transfers in every status, loaded into an empty ledger through the ordinary commands. | Test fixtures. | sample data, seed | `DemoDataLoader` |
 
+## The assistant
+
+| Term | Means | Is not | Avoid | In the code |
+|------|-------|--------|-------|-------------|
+| **assistant** | The optional help of a language model: it explains rejections and suggests transfers, and never changes anything (ADR 11). | A user; an automatic process. | AI, bot, copilot, agent | `ExplainRejectionUseCase`, `SuggestTransferUseCase`, the *Assistant* screen |
+| **language model** | The model behind the assistant, in the cloud or on the user's computer, reached through a provider's API. | The assistant itself, which is what the application does with it. | LLM (in the UI), AI | `LanguageModel`, `ModelError` |
+| **provider** | The kind of API the assistant talks to: none, OpenAI-compatible (Chat Completions) or Anthropic (Messages). | A particular company: one provider type covers many. | vendor | `AssistantProvider`, `AssistantSettings` |
+| **assistant settings** | Provider, base URL, model and API key, kept outside the ledger in a file only the user can read. | Part of the ledger or the audit log. | config, preferences | `AssistantSettingsStore`, `ConfigureAssistant` |
+| **rejection explanation** | What a reject reason means in plain words and what the user can do next; built in for every reason, so it needs no assistant. | The reject reason's standard description. | help text | `RejectionGuide`, `RejectionExplanation` |
+| **suggestion** | Fields the assistant read out of a pasted text, checked by the domain's rules, that fill in the new transfer form for the user to review. Never trusted, never executed. | A draft transfer, which only the user creates. | draft (for this), autofill | `TransferSuggestion`, `SuggestionProblem` |
+
 ## How the code was checked against this glossary
 
 - The user interface and the messages said *beneficiary* for a counterparty, and *save* for delivering a payment

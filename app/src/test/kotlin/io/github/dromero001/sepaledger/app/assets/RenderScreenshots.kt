@@ -4,9 +4,9 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import io.github.dromero001.sepaledger.app.ui.Navigator
@@ -14,10 +14,14 @@ import io.github.dromero001.sepaledger.app.ui.Screen
 import io.github.dromero001.sepaledger.app.ui.runAppTest
 import io.github.dromero001.sepaledger.application.FixedCurrentUser
 import io.github.dromero001.sepaledger.application.TestApplication
+import io.github.dromero001.sepaledger.application.port.AssistantProvider
+import io.github.dromero001.sepaledger.application.port.AssistantSettings
 import io.github.dromero001.sepaledger.domain.shouldSucceed
+import io.github.dromero001.sepaledger.domain.success
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.awt.image.BufferedImage
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeBytes
 
@@ -50,19 +54,84 @@ class RenderScreenshots {
         }
     }
 
+    /** The assistant's screens, with a fake model standing in for the one the user would configure. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `renders the assistant`(dark: Boolean) {
+        val theme = if (dark) "dark" else "light"
+        shoot("assistant-settings-$theme", dark, Screen.Assistant, prepare = { withAssistant() })
+        shoot("rejection-explanation-$theme", dark, Screen.Transfers, prepare = { withAssistant() }) {
+            onNodeWithTag("explain-VDL-NOV-CR").performClick()
+            onNodeWithTag("ask-assistant").performClick()
+        }
+        shoot("invoice-suggestion-$theme", dark, Screen.NewTransfer, prepare = { withAssistant() }) {
+            onNodeWithTag("invoice-text").performTextInput(INVOICE)
+            onNodeWithTag("suggest-transfer").performClick()
+        }
+    }
+
+    private fun TestApplication.withAssistant() {
+        assistantSettings.settings =
+            AssistantSettings(AssistantProvider.OPENAI_COMPATIBLE, "http://localhost:11434/v1", "llama3.2", "")
+        languageModel.answer =
+            success(
+                "AC04 means Van Dijk Logistiek's bank closed the account behind this IBAN, so the 120.00 EUR came " +
+                    "back to your account. Ask Van Dijk Logistiek for their new bank details, update the " +
+                    "counterparty, and send the credit note again as a new transfer.",
+            )
+        languageModel.fields =
+            success(
+                mapOf(
+                    "creditor_name" to "Atelier Coquelicot",
+                    "iban" to "FR14 2004 1010 0505 0001 3M02 606",
+                    "amount" to "2310.00",
+                    "currency" to "EUR",
+                    "remittance_information" to "Invoice FA-2026-131, illustrations",
+                    "end_to_end_id" to "FA-2026-131",
+                ),
+            )
+    }
+
     private fun shoot(
         name: String,
         dark: Boolean,
         start: Screen,
+        prepare: TestApplication.() -> Unit = {},
         steps: ComposeUiTest.() -> Unit = {},
     ) {
         val app = TestApplication(currentUser = FixedCurrentUser("ana.garcia"))
         app.demoData.load().shouldSucceed()
+        app.prepare()
         val key = { "7c9e6679-7425-40de-944b-e07fc1f90ae7" }
         runAppTest(app, darkTheme = dark, navigator = Navigator(start), newIdempotencyKey = key) {
             steps()
             waitForIdle()
-            folder.resolve("$name.png").writeBytes(onRoot().captureToImage().toAwtImage().toPng())
+            folder.resolve("$name.png").writeBytes(captureWindow().toPng())
         }
     }
+}
+
+private val INVOICE =
+    """
+    ATELIER COQUELICOT - 12 rue des Lilas, 75011 Paris
+    Invoice FA-2026-131, 18/12/2026
+    Illustrations for the 2027 catalogue
+    Total due: 2 310,00 EUR
+    Please pay to IBAN FR14 2004 1010 0505 0001 3M02 606
+    """.trimIndent()
+
+/**
+ * The whole window, dialogs included: a dialog is a root of its own, drawn as a layer over the window, so every root
+ * is captured and the layers are painted in order.
+ */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.captureWindow(): BufferedImage {
+    val layers = onAllNodes(isRoot()).fetchSemanticsNodes().indices.map { onAllNodes(isRoot())[it] }
+    val images = layers.map { it.captureToImage().toAwtImage() }
+    val window = BufferedImage(images.first().width, images.first().height, BufferedImage.TYPE_INT_ARGB)
+    window.createGraphics().apply {
+        images.forEach { drawImage(it, 0, 0, null) }
+        dispose()
+    }
+    return window
 }

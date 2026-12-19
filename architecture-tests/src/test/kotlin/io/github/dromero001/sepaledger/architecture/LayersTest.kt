@@ -21,13 +21,15 @@ class LayersTest {
             val application = Layer("Application", "$root.application..")
             val persistence = Layer("Persistence adapter", "$root.infrastructure.persistence..")
             val iso20022 = Layer("ISO 20022 adapter", "$root.infrastructure.iso20022..")
+            val assistant = Layer("Assistant adapter", "$root.infrastructure.assistant..")
             val app = Layer("Desktop app", "$root.app..")
 
             domain.dependsOnNothing()
             application.dependsOn(domain)
             persistence.dependsOn(application, domain)
             iso20022.dependsOn(application, domain)
-            app.dependsOn(application, domain, persistence, iso20022)
+            assistant.dependsOn(application, domain)
+            app.dependsOn(application, domain, persistence, iso20022, assistant)
         }
     }
 
@@ -54,18 +56,29 @@ class LayersTest {
 
     @Test
     fun `the adapters do not know each other`() {
-        Konsist.scopeFromProduction("infrastructure/persistence").files.assertTrue { file ->
-            file.imports.none {
-                it.name.startsWith(
-                    "$root.infrastructure.iso20022.",
-                ) || it.name.startsWith("$root.app.")
+        val adapters = listOf("persistence", "iso20022", "assistant")
+        adapters.forEach { adapter ->
+            val others = adapters.filter { it != adapter }.map { "$root.infrastructure.$it." } + "$root.app."
+            Konsist.scopeFromProduction("infrastructure/$adapter").files.assertTrue { file ->
+                file.imports.none { import -> others.any { import.name.startsWith(it) } }
             }
         }
-        Konsist.scopeFromProduction("infrastructure/iso20022").files.assertTrue { file ->
-            file.imports.none {
-                it.name.startsWith("$root.infrastructure.persistence.") ||
-                    it.name.startsWith("$root.app.")
-            }
+    }
+
+    @Test
+    fun `the language model adapters use the JDK's HTTP client and plain JSON, never a vendor SDK`() {
+        val allowed =
+            listOf(
+                "$root.domain.",
+                "$root.application.",
+                "$root.infrastructure.assistant.",
+                "kotlin.",
+                "kotlinx.serialization.",
+                "java.",
+            )
+
+        Konsist.scopeFromProduction("infrastructure/assistant").files.assertTrue { file ->
+            file.imports.all { import -> allowed.any { import.name.startsWith(it) } }
         }
     }
 

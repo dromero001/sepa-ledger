@@ -23,6 +23,10 @@ fun TestApplication.services(): LedgerServices =
         listPaymentMessages = listPaymentMessages,
         listAuditRecords = listAuditRecords,
         demoData = demoData,
+        explainRejection = explainRejection,
+        suggestTransfer = suggestTransfer,
+        configureAssistant = configureAssistant,
+        assistantSettings = assistantSettings,
         clock = clock,
     )
 

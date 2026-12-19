@@ -12,6 +12,7 @@ sqlite-jdbc = "3.55.0.0"
 compose-multiplatform = "1.13.0"
 compose-material-icons = "1.7.3"
 konsist = "0.18.1"
+kotlinx-serialization = "1.13.0"
 
 [libraries]
 # Plugins used by the convention plugins in build-logic.
@@ -41,6 +42,9 @@ compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 
 konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
+
+# JSON for the assistant's HTTP adapters, through the JsonElement API (no compiler plugin needed).
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 
 [plugins]
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

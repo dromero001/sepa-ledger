@@ -20,6 +20,8 @@ sealed interface Screen {
     data object NewTransfer : Screen
 
     data object AuditLog : Screen
+
+    data object Assistant : Screen
 }
 
 /** Which screen is shown. */

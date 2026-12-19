@@ -56,6 +56,19 @@ class CreateTransferTest {
     }
 
     @Test
+    fun `records in the audit log that the draft was filled in from the assistant's suggestion`() {
+        val command = createTransfer(debtor.id, creditor.id).copy(suggestedByAssistant = true)
+
+        val transfer = app.createTransfer.execute(command).shouldSucceed()
+
+        app.auditLog
+            .findAll()
+            .last()
+            .message shouldBe
+            "Created transfer ${transfer.id} of 100.00 EUR, filled in from the assistant's suggestion"
+    }
+
+    @Test
     fun `returns the original transfer when the same request is sent again with the same key`() {
         val command = createTransfer(debtor.id, creditor.id, idempotencyKey = "retry-me")
 
