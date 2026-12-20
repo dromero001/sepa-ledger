@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import java.io.PipedInputStream
@@ -134,7 +135,9 @@ class LedgerMcpServerTest {
             .jsonPrimitive.content shouldBe "string"
     }
 
-    @Test
+    // Repeated: the first call can reach the server before the SDK has finished creating the session (seen on the
+    // macOS release runner of 1.2.0), and a single run rarely hits that window.
+    @RepeatedTest(SESSION_RACE_REPEATS)
     fun `answers a tool call, and records the client it introduced as the actor of a command`() {
         val debtor = app.givenAccount(openingBalance = eur("500.00"))
         val creditor = app.givenCounterparty()
@@ -189,5 +192,6 @@ class LedgerMcpServerTest {
 
     private companion object {
         const val PIPE_SIZE = 1 shl 20
+        const val SESSION_RACE_REPEATS = 40
     }
 }

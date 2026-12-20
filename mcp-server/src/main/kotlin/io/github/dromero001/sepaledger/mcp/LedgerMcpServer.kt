@@ -3,6 +3,7 @@ package io.github.dromero001.sepaledger.mcp
 import io.github.dromero001.sepaledger.domain.Outcome
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
+import io.modelcontextprotocol.kotlin.sdk.server.ServerSession
 import io.modelcontextprotocol.kotlin.sdk.server.StdioServerTransport
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.asSink
 import kotlinx.io.asSource
 import kotlinx.io.buffered
@@ -51,6 +53,7 @@ class LedgerMcpServer(
                 instructions = INSTRUCTIONS,
             )
         val ledger = Dispatchers.IO.limitedParallelism(1)
+        val started = CompletableDeferred<ServerSession>()
         tools.all.forEach { tool ->
             server.addTool(
                 name = tool.name,
@@ -65,18 +68,26 @@ class LedgerMcpServer(
                         idempotentHint = true,
                         openWorldHint = false,
                     ),
-            ) { request -> withContext(ledger) { tool.answer(request.arguments) } }
+            ) { request ->
+                // The SDK registers the session only once its transport is running, so the first call can arrive
+                // before that (seen on the macOS release runner): wait for the session that serve() created.
+                val session = server.sessions[sessionId] ?: withTimeoutOrNull(SESSION_WAIT_MILLIS) { started.await() }
+                withContext(ledger) {
+                    actor.identifiedBy { session?.clientVersion?.let { "${it.name} ${it.version}" } }
+                    tool.answer(request.arguments)
+                }
+            }
         }
         val transport = StdioServerTransport(input.asSource().buffered(), output.asSink().buffered())
         val closed = CompletableDeferred<Unit>()
         transport.onClose { closed.complete(Unit) }
-        val session = server.createSession(transport)
-        actor.identifiedBy { session.clientVersion?.let { "${it.name} ${it.version}" } }
+        started.complete(server.createSession(transport))
         closed.await()
     }
 
     companion object {
         const val NAME = "sepa-ledger"
+        private const val SESSION_WAIT_MILLIS = 5_000L
 
         val INSTRUCTIONS =
             """
