@@ -45,6 +45,7 @@ import io.github.dromero001.sepaledger.app.ui.common.CodeText
 import io.github.dromero001.sepaledger.app.ui.common.EmptyState
 import io.github.dromero001.sepaledger.app.ui.common.LocalZone
 import io.github.dromero001.sepaledger.app.ui.common.ScreenHeader
+import io.github.dromero001.sepaledger.app.ui.common.SettleConfirmationDialog
 import io.github.dromero001.sepaledger.app.ui.common.StatusBadge
 import io.github.dromero001.sepaledger.app.ui.common.display
 import io.github.dromero001.sepaledger.app.ui.common.label
@@ -102,7 +103,7 @@ fun TransfersScreen(
                             selected = overview.transfer.id in state.selected,
                             onToggle = { viewModel.toggleSelection(overview.transfer.id) },
                             onSubmit = { viewModel.submit(overview.transfer.id) },
-                            onSettle = { viewModel.settle(overview.transfer.id) },
+                            onSettle = { viewModel.startSettling(overview.transfer.id) },
                             onReject = { viewModel.startRejecting(overview.transfer.id) },
                             onExplain = { explanations.explain(overview) },
                         )
@@ -120,6 +121,16 @@ fun TransfersScreen(
                 modifier = Modifier.width(330.dp),
             )
         }
+    }
+    state.settling?.let { overview ->
+        SettleConfirmationDialog(
+            creditor = overview.creditor.name.value,
+            amount = overview.transfer.details.amount,
+            endToEndId = overview.transfer.details.endToEndId,
+            bankEntry = null,
+            onConfirm = viewModel::confirmSettling,
+            onDismiss = viewModel::cancelSettling,
+        )
     }
     state.rejecting?.let { overview ->
         RejectDialog(overview, onReject = viewModel::reject, onDismiss = viewModel::cancelRejecting)

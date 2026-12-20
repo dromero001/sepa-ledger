@@ -8,4 +8,6 @@ class InMemoryRepositoriesTest : RepositoryContract() {
     override val ledger = InMemoryLedgerRepository()
     override val auditLog = InMemoryAuditLog()
     override val paymentMessages = InMemoryPaymentMessageRepository()
+    override val bankStatements = InMemoryBankStatementRepository()
+    override val settlements = InMemorySettlementRepository()
 }

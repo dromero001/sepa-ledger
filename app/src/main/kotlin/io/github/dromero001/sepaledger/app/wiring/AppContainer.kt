@@ -11,19 +11,26 @@ import io.github.dromero001.sepaledger.application.DemoDataLoader
 import io.github.dromero001.sepaledger.application.ExplainRejectionUseCase
 import io.github.dromero001.sepaledger.application.ExportAuditLogUseCase
 import io.github.dromero001.sepaledger.application.ExportPain001BatchUseCase
+import io.github.dromero001.sepaledger.application.FindTransferQuery
+import io.github.dromero001.sepaledger.application.ImportBankStatementUseCase
 import io.github.dromero001.sepaledger.application.ListAccountsQuery
 import io.github.dromero001.sepaledger.application.ListAuditRecordsQuery
+import io.github.dromero001.sepaledger.application.ListBankStatementsQuery
 import io.github.dromero001.sepaledger.application.ListCounterpartiesQuery
 import io.github.dromero001.sepaledger.application.ListPaymentMessagesQuery
 import io.github.dromero001.sepaledger.application.ListTransfersQuery
 import io.github.dromero001.sepaledger.application.OpenAccountUseCase
+import io.github.dromero001.sepaledger.application.ReconcileBankStatementQuery
 import io.github.dromero001.sepaledger.application.RejectTransferUseCase
 import io.github.dromero001.sepaledger.application.SettleTransferUseCase
 import io.github.dromero001.sepaledger.application.SubmitTransferUseCase
 import io.github.dromero001.sepaledger.application.SuggestTransferUseCase
+import io.github.dromero001.sepaledger.application.port.CurrentUser
 import io.github.dromero001.sepaledger.infrastructure.assistant.ConfiguredLanguageModel
 import io.github.dromero001.sepaledger.infrastructure.assistant.FileAssistantSettingsStore
 import io.github.dromero001.sepaledger.infrastructure.iso20022.AtomicPaymentFileWriter
+import io.github.dromero001.sepaledger.infrastructure.iso20022.Camt053Reader
+import io.github.dromero001.sepaledger.infrastructure.iso20022.Camt053Schema
 import io.github.dromero001.sepaledger.infrastructure.iso20022.Pain001Renderer
 import io.github.dromero001.sepaledger.infrastructure.iso20022.Pain001Schema
 import io.github.dromero001.sepaledger.infrastructure.persistence.SqlitePersistence
@@ -32,8 +39,8 @@ import java.time.Clock
 
 /**
  * The composition root: the only place that knows the real adapters. It plugs the SQLite repositories, the pain.001
- * renderer and file writer, the assistant's model and settings file, random ids, the system clock and the operating
- * system's user into the use cases.
+ * renderer and file writer, the camt.053 reader, the assistant's model and settings file, random ids, the system clock
+ * and the operating system's user into the use cases.
  */
 class AppContainer private constructor(
     val services: LedgerServices,
@@ -44,31 +51,28 @@ class AppContainer private constructor(
         /** The database file in the user's application data folder. */
         val defaultDatabase: Path get() = appDataFolder().resolve("sepa-ledger.db")
 
+        /**
+         * Opens the ledger in [database]. The audit log records [currentUser] as the one who runs the commands: the
+         * operating system's user in the window, or that user through an MCP client.
+         */
         fun open(
             database: Path = defaultDatabase,
             clock: Clock = Clock.systemUTC(),
+            currentUser: CurrentUser = OsCurrentUser(),
         ): AppContainer {
             val db = SqlitePersistence.open(database)
             val ids = RandomIdGenerator(clock)
-            val commands = CommandExecutor(db.transactions, db.auditLog, clock, OsCurrentUser())
+            val commands = CommandExecutor(db.transactions, db.auditLog, clock, currentUser)
             val assistant = AssistantServices(db, commands, database.resolveSibling(ASSISTANT_SETTINGS))
+            val statements = BankStatementServices(db, clock, commands)
             val openAccount = OpenAccountUseCase(db.accounts, db.ledger, ids, clock, commands)
             val addCounterparty = AddCounterpartyUseCase(db.counterparties, ids, commands)
             val createTransfer =
                 CreateTransferUseCase(db.accounts, db.counterparties, db.transfers, ids, clock, commands)
             val submitTransfer = SubmitTransferUseCase(db.transfers, db.ledger, ids, clock, commands)
-            val exportBatch =
-                ExportPain001BatchUseCase(
-                    db.accounts,
-                    db.counterparties,
-                    db.transfers,
-                    db.paymentMessages,
-                    Pain001Renderer(Pain001Schema.load()),
-                    ids,
-                    clock,
-                    commands,
-                )
-            val settleTransfer = SettleTransferUseCase(db.transfers, db.ledger, ids, clock, commands)
+            val exportBatch = exportBatch(db, ids, clock, commands)
+            val settleTransfer =
+                SettleTransferUseCase(db.transfers, db.ledger, db.bankStatements, db.settlements, ids, clock, commands)
             val rejectTransfer = RejectTransferUseCase(db.transfers, db.ledger, ids, clock, commands)
             val demoUseCases =
                 DemoDataLoader.UseCases(
@@ -92,12 +96,17 @@ class AppContainer private constructor(
                     settleTransfer = settleTransfer,
                     rejectTransfer = rejectTransfer,
                     exportAuditLog = ExportAuditLogUseCase(db.auditLog, FileReportWriter(), commands),
+                    importBankStatement = statements.import,
                     listAccounts = ListAccountsQuery(db.transactions, db.accounts, db.ledger),
                     accountStatement = AccountStatementQuery(db.transactions, db.accounts, db.ledger),
                     listCounterparties = ListCounterpartiesQuery(db.transactions, db.counterparties),
                     listTransfers = ListTransfersQuery(db.transactions, db.accounts, db.counterparties, db.transfers),
+                    findTransfer =
+                        FindTransferQuery(db.transactions, db.accounts, db.counterparties, db.transfers, db.ledger),
                     listPaymentMessages = ListPaymentMessagesQuery(db.transactions, db.paymentMessages),
                     listAuditRecords = ListAuditRecordsQuery(db.transactions, db.auditLog),
+                    listBankStatements = statements.list,
+                    reconcileBankStatement = statements.reconcile,
                     demoData = DemoDataLoader(db.transactions, db.accounts, db.counterparties, demoUseCases, clock),
                     explainRejection = assistant.explainRejection,
                     suggestTransfer = assistant.suggestTransfer,
@@ -107,6 +116,22 @@ class AppContainer private constructor(
                 )
             return AppContainer(services)
         }
+
+        private fun exportBatch(
+            db: SqlitePersistence,
+            ids: RandomIdGenerator,
+            clock: Clock,
+            commands: CommandExecutor,
+        ) = ExportPain001BatchUseCase(
+            db.accounts,
+            db.counterparties,
+            db.transfers,
+            db.paymentMessages,
+            Pain001Renderer(Pain001Schema.load()),
+            ids,
+            clock,
+            commands,
+        )
     }
 }
 
@@ -125,4 +150,35 @@ private class AssistantServices(
         ExplainRejectionUseCase(db.transactions, db.accounts, db.counterparties, db.transfers, model, commands)
     val suggestTransfer = SuggestTransferUseCase(db.transactions, db.counterparties, model, commands)
     val configureAssistant = ConfigureAssistantUseCase(settings, commands)
+}
+
+/** Importing and reconciling camt.053 bank statements, read by the ISO 20022 adapter (ADR 13). */
+private class BankStatementServices(
+    db: SqlitePersistence,
+    clock: Clock,
+    commands: CommandExecutor,
+) {
+    private val reader = Camt053Reader(Camt053Schema.load())
+    val import =
+        ImportBankStatementUseCase(
+            reader,
+            db.accounts,
+            db.counterparties,
+            db.transfers,
+            db.bankStatements,
+            db.settlements,
+            clock,
+            commands,
+        )
+    val list = ListBankStatementsQuery(db.transactions, db.accounts, db.bankStatements)
+    val reconcile =
+        ReconcileBankStatementQuery(
+            db.transactions,
+            reader,
+            db.accounts,
+            db.counterparties,
+            db.transfers,
+            db.bankStatements,
+            db.settlements,
+        )
 }

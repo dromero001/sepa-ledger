@@ -32,6 +32,8 @@ data class TransfersState(
     val messages: List<PaymentMessage> = emptyList(),
     /** The transfer whose reject reason is being chosen. */
     val rejecting: TransferOverview? = null,
+    /** The transfer the user asked to mark settled, until they confirm or cancel. */
+    val settling: TransferOverview? = null,
     val loaded: Boolean = false,
 )
 
@@ -39,6 +41,7 @@ data class TransfersState(
  * The transfers screen: the list with its status filter, the actions of the life cycle (submit, export, settle,
  * reject), and the exported payment files, which can be delivered again.
  */
+@Suppress("TooManyFunctions") // One public function per action of the screen, two of them asking for confirmation.
 class TransfersViewModel(
     private val services: LedgerServices,
     worker: Worker,
@@ -83,12 +86,20 @@ class TransfersViewModel(
             }
         }
 
-    fun settle(id: TransferId) =
-        act(id) { overview ->
-            services.settleTransfer.execute(SettleTransfer(id)).report {
+    /** Asks the user to confirm before a transfer is marked settled: its money leaves our books for good. */
+    fun startSettling(id: TransferId) = mutableState.update { it.copy(settling = overviewOf(id)) }
+
+    fun cancelSettling() = mutableState.update { it.copy(settling = null) }
+
+    fun confirmSettling() {
+        val overview = mutableState.value.settling ?: return
+        cancelSettling()
+        act(overview.transfer.id) {
+            services.settleTransfer.execute(SettleTransfer(overview.transfer.id)).report {
                 "Settled the transfer of ${overview.amount()} to ${overview.creditor.name}"
             }
         }
+    }
 
     fun startRejecting(id: TransferId) = mutableState.update { it.copy(rejecting = overviewOf(id)) }
 

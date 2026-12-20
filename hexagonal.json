@@ -1,0 +1,115 @@
+{
+  "layers": [
+    {
+      "name": "domain",
+      "match": [
+        "domain/src/main"
+      ],
+      "may_depend_on": [],
+      "forbidden_imports": [
+        "java.sql",
+        "javax.sql",
+        "java.net",
+        "java.nio.file",
+        "java.io.File",
+        "org.jetbrains.exposed",
+        "androidx",
+        "org.jetbrains.compose",
+        "kotlinx.coroutines",
+        "kotlinx.serialization",
+        "com.fasterxml.jackson",
+        "javax.xml",
+        "org.w3c",
+        "org.xml",
+        "org.slf4j"
+      ]
+    },
+    {
+      "name": "application",
+      "match": [
+        "application/src/main"
+      ],
+      "may_depend_on": [
+        "domain"
+      ],
+      "forbidden_imports": [
+        "java.sql",
+        "javax.sql",
+        "java.net",
+        "org.jetbrains.exposed",
+        "androidx",
+        "org.jetbrains.compose",
+        "com.fasterxml.jackson",
+        "javax.xml",
+        "org.w3c",
+        "org.xml"
+      ]
+    },
+    {
+      "name": "adapter:persistence",
+      "match": [
+        "infrastructure/persistence/src/main"
+      ],
+      "may_depend_on": [
+        "application",
+        "domain"
+      ]
+    },
+    {
+      "name": "adapter:iso20022",
+      "match": [
+        "infrastructure/iso20022/src/main"
+      ],
+      "may_depend_on": [
+        "application",
+        "domain"
+      ]
+    },
+    {
+      "name": "adapter:assistant",
+      "match": [
+        "infrastructure/assistant/src/main"
+      ],
+      "may_depend_on": [
+        "application",
+        "domain"
+      ]
+    },
+    {
+      "name": "adapter:mcp",
+      "match": [
+        "mcp-server/src/main"
+      ],
+      "may_depend_on": [
+        "application",
+        "domain"
+      ]
+    },
+    {
+      "name": "adapter",
+      "match": [
+        "infrastructure"
+      ],
+      "may_depend_on": [
+        "application",
+        "domain"
+      ]
+    },
+    {
+      "name": "app",
+      "match": [
+        "app/src/main"
+      ],
+      "may_depend_on": [
+        "*"
+      ]
+    }
+  ],
+  "exclude": [
+    "build-logic",
+    "architecture-tests",
+    "test",
+    "testFixtures",
+    "generated"
+  ]
+}

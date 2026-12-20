@@ -40,6 +40,8 @@ class SqliteUseCasesTest {
                     override val ledger = sqlite.ledger
                     override val auditLog = sqlite.auditLog
                     override val paymentMessages = sqlite.paymentMessages
+                    override val bankStatements = sqlite.bankStatements
+                    override val settlements = sqlite.settlements
                 },
         )
     private val debtor = app.givenAccount(openingBalance = eur("1000.00"))

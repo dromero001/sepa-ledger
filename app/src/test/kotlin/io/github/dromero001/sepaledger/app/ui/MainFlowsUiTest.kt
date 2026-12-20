@@ -2,6 +2,7 @@ package io.github.dromero001.sepaledger.app.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
@@ -123,6 +124,30 @@ class MainFlowsUiTest {
 
             onNodeWithTag("notice").assertTextContains("Insufficient funds: 50.00 EUR available, 80.00 EUR requested")
         }
+    }
+
+    @Test
+    fun `asks before marking a transfer settled, with Cancel as the default`() {
+        val debtor = app.givenAccount(openingBalance = eur("1000.00"))
+        val creditor = app.givenCounterparty()
+        val sent = app.givenSentTransfer(debtor, creditor)
+        val endToEndId = sent.details.endToEndId
+
+        runAppTest(app) {
+            onNodeWithTag("nav-Transfers").performClick()
+            onNodeWithTag("settle-$endToEndId").performClick()
+            onNodeWithTag("settle-confirmation")
+                .assertTextContains("100.00 EUR to Northwind Traders", substring = true)
+            onNodeWithTag("cancel-settle").assertIsFocused()
+            onNodeWithTag("cancel-settle").performClick()
+            onNodeWithTag("settle-confirmation").assertDoesNotExist()
+
+            onNodeWithTag("settle-$endToEndId").performClick()
+            onNodeWithTag("confirm-settle").performClick()
+
+            onNodeWithTag("notice").assertTextContains("Settled the transfer of 100.00 EUR", substring = true)
+        }
+        app.transfers.findById(sent.id)?.status shouldBe TransferStatus.SETTLED
     }
 
     @Test

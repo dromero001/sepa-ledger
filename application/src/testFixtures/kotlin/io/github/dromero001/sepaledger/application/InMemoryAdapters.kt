@@ -3,6 +3,7 @@ package io.github.dromero001.sepaledger.application
 import io.github.dromero001.sepaledger.application.port.AccountRepository
 import io.github.dromero001.sepaledger.application.port.AuditLog
 import io.github.dromero001.sepaledger.application.port.AuditRecord
+import io.github.dromero001.sepaledger.application.port.BankStatementRepository
 import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
 import io.github.dromero001.sepaledger.application.port.CurrentUser
 import io.github.dromero001.sepaledger.application.port.IdGenerator
@@ -11,6 +12,7 @@ import io.github.dromero001.sepaledger.application.port.PaymentFileRenderer
 import io.github.dromero001.sepaledger.application.port.PaymentFileWriter
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
 import io.github.dromero001.sepaledger.application.port.ReportWriter
+import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransactionRunner
 import io.github.dromero001.sepaledger.application.port.TransferRepository
 import io.github.dromero001.sepaledger.domain.account.AccountId
@@ -22,6 +24,8 @@ import io.github.dromero001.sepaledger.domain.ledger.JournalEntry
 import io.github.dromero001.sepaledger.domain.ledger.LedgerAccount
 import io.github.dromero001.sepaledger.domain.ledger.balanceOf
 import io.github.dromero001.sepaledger.domain.money.Money
+import io.github.dromero001.sepaledger.domain.reconciliation.BankEntryReference
+import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
 import io.github.dromero001.sepaledger.domain.shouldSucceed
 import io.github.dromero001.sepaledger.domain.transfer.IdempotencyKey
 import io.github.dromero001.sepaledger.domain.transfer.MessageId
@@ -44,6 +48,8 @@ interface Persistence {
     val ledger: LedgerRepository
     val auditLog: AuditLog
     val paymentMessages: PaymentMessageRepository
+    val bankStatements: BankStatementRepository
+    val settlements: SettlementRepository
 }
 
 class InMemoryPersistence : Persistence {
@@ -54,6 +60,8 @@ class InMemoryPersistence : Persistence {
     override val ledger = InMemoryLedgerRepository()
     override val auditLog = InMemoryAuditLog()
     override val paymentMessages = InMemoryPaymentMessageRepository()
+    override val bankStatements = InMemoryBankStatementRepository()
+    override val settlements = InMemorySettlementRepository()
 }
 
 class InMemoryAccountRepository : AccountRepository {
@@ -203,6 +211,44 @@ class InMemoryPaymentMessageRepository : PaymentMessageRepository {
         val message = checkNotNull(messages[messageId]) { "Unknown message $messageId" }
         messages[messageId] = message.copy(deliveredTo = destination, deliveredAt = deliveredAt)
     }
+}
+
+class InMemoryBankStatementRepository : BankStatementRepository {
+    private val statements = linkedMapOf<Pair<AccountId, BankStatementId>, StoredBankStatement>()
+
+    override fun add(statement: StoredBankStatement) {
+        val key = statement.accountId to statement.statementId
+        check(key !in statements) { "Duplicate statement ${statement.statementId}" }
+        statements[key] = statement
+    }
+
+    override fun find(
+        accountId: AccountId,
+        statementId: BankStatementId,
+    ): StoredBankStatement? = statements[accountId to statementId]
+
+    override fun findAll(): List<BankStatementSummary> = statements.values.map { it.summary }
+}
+
+class InMemorySettlementRepository : SettlementRepository {
+    private val byTransfer = linkedMapOf<TransferId, Pair<AccountId, BankEntryReference>>()
+
+    override fun add(
+        transferId: TransferId,
+        accountId: AccountId,
+        entry: BankEntryReference,
+    ) {
+        check(transferId !in byTransfer) { "Transfer $transferId was already settled from a bank entry" }
+        check(transferSettledFrom(accountId, entry) == null) { "Bank entry $entry already settled a transfer" }
+        byTransfer[transferId] = accountId to entry
+    }
+
+    override fun findAll(): Map<TransferId, BankEntryReference> = byTransfer.mapValues { it.value.second }
+
+    override fun transferSettledFrom(
+        accountId: AccountId,
+        entry: BankEntryReference,
+    ): TransferId? = byTransfer.entries.firstOrNull { it.value == (accountId to entry) }?.key
 }
 
 /**

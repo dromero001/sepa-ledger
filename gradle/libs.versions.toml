@@ -13,6 +13,8 @@ compose-multiplatform = "1.13.0"
 compose-material-icons = "1.7.3"
 konsist = "0.18.1"
 kotlinx-serialization = "1.13.0"
+mcp-kotlin-sdk = "0.16.0"
+slf4j = "2.0.18"
 
 [libraries]
 # Plugins used by the convention plugins in build-logic.
@@ -45,6 +47,12 @@ konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
 
 # JSON for the assistant's HTTP adapters, through the JsonElement API (no compiler plugin needed).
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+
+# The official Model Context Protocol SDK, server side only, for the MCP server (ADR 12).
+mcp-kotlin-sdk-server = { module = "io.modelcontextprotocol:kotlin-sdk-server", version.ref = "mcp-kotlin-sdk" }
+# The SDK logs through SLF4J; this provider drops its logs silently, so standard error stays clean (the same version as
+# the slf4j-api the SDK brings).
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 
 [plugins]
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

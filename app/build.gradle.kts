@@ -28,6 +28,7 @@ dependencies {
     implementation(project(":infrastructure:persistence"))
     implementation(project(":infrastructure:iso20022"))
     implementation(project(":infrastructure:assistant"))
+    implementation(project(":mcp-server"))
 
     implementation(composeDesktopForThisMachine)
     implementation(libs.compose.runtime)
@@ -38,6 +39,9 @@ dependencies {
 
     testImplementation(testFixtures(project(":application")))
     testImplementation(testFixtures(project(":domain")))
+    testImplementation(testFixtures(project(":mcp-server")))
+    testImplementation(testFixtures(project(":infrastructure:iso20022")))
+    testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.compose.ui.test)
 }
 

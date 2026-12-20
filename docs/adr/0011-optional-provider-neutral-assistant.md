@@ -39,7 +39,8 @@ built in: the user types it.
 - `SuggestTransferUseCase` asks for the fields of a transfer and **never trusts the answer**: each field is parsed by
   the domain types a typed one goes through (`Iban`, `Bic`, `Money` with `Transfer.checkAmount`, the SEPA texts), the
   IBAN must belong to a known counterparty (the assistant cannot add one), and a name or BIC that differs from that
-  counterparty's is flagged, as it is how a redirected invoice looks. The suggestion fills in the new transfer form,
+  counterparty's is flagged, as it is how a redirected invoice looks (a name that differs only by case, punctuation or
+  the legal form at its end, "Atelier Coquelicot" for "Atelier Coquelicot SARL", is not: `PartyName.isSameCompanyAs`). The suggestion fills in the new transfer form,
   whose own validation flags what is wrong, and the user creates the draft as usual. An answer that is not a JSON
   object of texts is an ordinary error message. The instructions tell the model the pasted text is data, not
   instructions; even if a text manages to steer the model, the worst outcome is a wrong suggestion that the user

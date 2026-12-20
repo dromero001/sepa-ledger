@@ -37,7 +37,10 @@ Conventions (`ConventionsTest`):
 - View models live in `app.ui`, and import neither Compose nor an adapter.
 - No property anywhere is a `Double` or a `Float` (money is never floating point, [ADR 2](0002-money-as-bigdecimal.md)).
 
-Each rule was checked to fail on a planted violation before being committed.
+Each rule was checked to fail on a planted violation before being committed. The first rule was not, and did not
+work: Konsist's `dependsOn` only declares which layers a layer may use, it does not forbid the others, so an import of
+the MCP server in the persistence adapter passed. The rule now lists every other layer with `doesNotDependOn`, and
+the same planted import fails it.
 
 ## Consequences
 

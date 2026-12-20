@@ -135,6 +135,13 @@ class SuggestTransferTest {
     }
 
     @Test
+    fun `does not warn when the name differs only by its legal form, punctuation or case`() {
+        val suggestion = suggest(goodFields + mapOf("creditor_name" to "NORTHWIND TRADERS, LTD."))
+
+        suggestion.problems.shouldBeEmpty()
+    }
+
+    @Test
     fun `only suggests transfers in euros`() {
         val suggestion = suggest(goodFields + mapOf("currency" to "usd"))
 

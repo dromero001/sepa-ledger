@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Path
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
+import javax.swing.filechooser.FileNameExtensionFilter
 
 /** The file dialogs of Swing, which every desktop platform has. */
 class SwingFileDialogs : FileDialogs {
@@ -41,5 +42,15 @@ class SwingFileDialogs : FileDialogs {
                     JOptionPane.YES_NO_OPTION,
                 ) == JOptionPane.YES_OPTION
         return if (replace) file.toPath() else null
+    }
+
+    override fun chooseFileToOpen(title: String): Path? {
+        val chooser =
+            JFileChooser(lastFolder).apply {
+                dialogTitle = title
+                fileFilter = FileNameExtensionFilter("ISO 20022 statements (*.xml)", "xml")
+            }
+        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
+        return chooser.selectedFile.also { lastFolder = it.parentFile }.toPath()
     }
 }

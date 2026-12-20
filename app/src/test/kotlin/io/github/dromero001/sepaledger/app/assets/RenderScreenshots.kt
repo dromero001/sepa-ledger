@@ -13,15 +13,24 @@ import io.github.dromero001.sepaledger.app.ui.Navigator
 import io.github.dromero001.sepaledger.app.ui.Screen
 import io.github.dromero001.sepaledger.app.ui.runAppTest
 import io.github.dromero001.sepaledger.application.FixedCurrentUser
+import io.github.dromero001.sepaledger.application.ImportBankStatement
 import io.github.dromero001.sepaledger.application.TestApplication
+import io.github.dromero001.sepaledger.application.bankEntry
 import io.github.dromero001.sepaledger.application.port.AssistantProvider
 import io.github.dromero001.sepaledger.application.port.AssistantSettings
+import io.github.dromero001.sepaledger.domain.money.eur
+import io.github.dromero001.sepaledger.domain.reconciliation.BankEntry
+import io.github.dromero001.sepaledger.domain.reconciliation.BankStatement
+import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
+import io.github.dromero001.sepaledger.domain.reconciliation.EntryDirection
 import io.github.dromero001.sepaledger.domain.shouldSucceed
 import io.github.dromero001.sepaledger.domain.success
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.awt.image.BufferedImage
+import java.time.Instant
+import java.time.LocalDate
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeBytes
 
@@ -54,6 +63,62 @@ class RenderScreenshots {
         }
     }
 
+    /** The bank statements screen, with a statement of the Madrid account imported over the demo data. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `renders the bank statements`(dark: Boolean) {
+        val theme = if (dark) "dark" else "light"
+        shoot("bank-statements-$theme", dark, Screen.BankStatements, prepare = { withBankStatement() })
+    }
+
+    private fun TestApplication.withBankStatement() {
+        val transfers = listTransfers.execute().associateBy { it.transfer.details.endToEndId.value }
+        val booked = { endToEndId: String ->
+            val overview = transfers.getValue(endToEndId)
+            bankEntry(overview.transfer, overview.creditor, bookingDate = LocalDate.parse("2026-12-21"))
+        }
+        val madrid = transfers.getValue("BB-2026-031").debtor
+        val payment =
+            BankEntry(
+                reference = "BANK-2026-12-21-0007",
+                direction = EntryDirection.CREDIT,
+                amount = eur("5800.00"),
+                booked = true,
+                bookingDate = LocalDate.parse("2026-12-21"),
+                endToEndId = "LR-INV-2026-311",
+                creditorAccount = null,
+                creditorName = null,
+                remittanceInformation = "Payment of invoice LR-2026-311",
+            )
+        val fees =
+            payment.copy(
+                reference = "FEES-2026-12",
+                direction = EntryDirection.DEBIT,
+                amount = eur("12.50"),
+                endToEndId = null,
+                remittanceInformation = "Account fees December",
+            )
+        val document = "<Document>screenshot</Document>".toByteArray()
+        bankStatementReader.willRead(
+            document,
+            BankStatement(
+                id = BankStatementId.parse("STMT-2026-12-21").shouldSucceed(),
+                messageId = "CAMT053-2026-12-21",
+                createdAt = Instant.parse("2026-12-21T18:30:00Z"),
+                accountIban = madrid.iban,
+                entries =
+                    listOf(
+                        booked("BB-2026-031"),
+                        booked("FA-2026-097"),
+                        booked("VDL-NOV-CR"),
+                        payment,
+                        fees,
+                    ),
+            ),
+        )
+        importBankStatement.execute(ImportBankStatement("camt053-2026-12-21.xml", document)).shouldSucceed()
+    }
+
     /** The assistant's screens, with a fake model standing in for the one the user would configure. */
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
@@ -82,7 +147,7 @@ class RenderScreenshots {
         languageModel.fields =
             success(
                 mapOf(
-                    "creditor_name" to "Atelier Coquelicot",
+                    "creditor_name" to "Atelier Coquelicot Studio",
                     "iban" to "FR14 2004 1010 0505 0001 3M02 606",
                     "amount" to "2310.00",
                     "currency" to "EUR",
@@ -113,7 +178,7 @@ class RenderScreenshots {
 
 private val INVOICE =
     """
-    ATELIER COQUELICOT - 12 rue des Lilas, 75011 Paris
+    ATELIER COQUELICOT STUDIO - 12 rue des Lilas, 75011 Paris
     Invoice FA-2026-131, 18/12/2026
     Illustrations for the 2027 catalogue
     Total due: 2 310,00 EUR

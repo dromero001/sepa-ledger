@@ -5,6 +5,63 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-20
+
+Phase 4: an MCP server, a second driving adapter beside the window ([ADR 12](docs/adr/0012-mcp-server-driving-adapter.md)).
+Phase 5: camt.053 bank statement import and reconciliation, which only proposes
+([ADR 13](docs/adr/0013-camt053-import-and-reconciliation.md)), built as a documented case study of working with an
+AI agent ([docs/case-study](docs/case-study/camt053-with-agents.md)).
+
+### Added
+
+- *Bank statements* screen: import a camt.053.001.08 file, validated against the official ISO 20022 schema (bundled
+  byte for byte) with any document type declaration refused; see each booked entry's proposal (to settle, already
+  settled, mismatch with every difference named, unmatched with its reason) and settle a match after confirming it.
+- `ImportBankStatement`: one audited command that stores the statement once, keyed by account and statement id; the
+  same file again changes nothing, a different file with the same id is refused. The audit log records the file's
+  name and size, never its content.
+- `Reconciliation` in the domain: matches by end-to-end id, amount, currency, creditor account (when reported) and
+  booking date; batch-booked entries are read one transaction at a time; a transfer is matched at most once.
+- `ListBankStatementsQuery`, `ReconcileBankStatementQuery` (proposals are derived again every time, never stored) and
+  the read-only MCP tools `list_bank_statements` and `reconcile_bank_statement`.
+- `SettleTransfer` records the bank entry a settlement came from (statement and entry number), checks that it exists
+  and has not settled another transfer, and keeps it in table `transfer_settlement` (migration V3); a settled transfer
+  reads *already settled* only for that entry, and a second booking of it is a mismatch.
+- Table `bank_statement` (migration V2), append-only by trigger.
+- `--self-check` also imports a camt.053 statement and checks that it reconciles.
+- Settling asks for confirmation, on the bank statements screen and on the transfers screen (*Mark settled*): the
+  dialog names the transfer, its amount and creditor (and the bank entry), with Cancel as the default.
+
+### Changed
+
+- The assistant's suggestion no longer flags a creditor name that differs from the counterparty's only by case,
+  punctuation or the legal form at its end ("Atelier Coquelicot" for "Atelier Coquelicot SARL").
+
+- `SEPA Ledger --mcp`: the application serves the ledger to any Model Context Protocol client over stdio, through the
+  official MCP Kotlin SDK (`kotlin-sdk-server` 0.16.0), on the same database as the window, which can be open at the
+  same time. `--database <file>` serves another ledger file.
+- Tools: `list_accounts`, `list_counterparties`, `get_account_statement` (paged), `list_transfers`, `get_transfer`
+  (with its journal entries), `explain_rejection` (the built-in guide, no language model), `validate_iban`,
+  `validate_bic` and `create_draft_transfer` (idempotency key required). No tool submits, exports, delivers, settles or
+  rejects a transfer.
+- Drafts created through MCP are audited like the window's commands, with the actor
+  `<user> via MCP client <name> <version>`.
+- Typed tool errors for broken rules and for missing, unknown or malformed arguments; amounts as decimal text, never
+  JSON numbers; tool descriptions and server instructions that mark names and remittance information as untrusted data.
+- `FindTransferQuery`: one transfer with its parties and the journal entries it booked.
+- `mcp-server` module, with architecture tests: it sees the application but no other adapter, uses only the MCP SDK,
+  kotlinx and the JDK, and imports no use case besides `CreateTransferUseCase`.
+- Tests of the protocol over pipes and of the real program over stdio while the test writes to the same database;
+  a test that two openers of one SQLite file wait for each other instead of failing.
+- `--self-check` also starts the MCP server on its throwaway database and talks to it.
+
+### Fixed
+
+- The architecture rule "dependencies point inwards" did not fail on an outward import: Konsist's `dependsOn` only
+  allows. Every other layer is now forbidden with `doesNotDependOn`, checked against a planted import.
+- The MCP server wrote three SLF4J warnings to standard error at every start; the SDK's logs now go to `slf4j-nop`.
+- Ktor, which the stdio transport does not use, is left out of the build: the Windows installer is 6.1 MB smaller.
+
 ## [1.1.0] - 2026-12-19
 
 Phase 3: an optional, provider-neutral assistant that only suggests ([ADR 11](docs/adr/0011-optional-provider-neutral-assistant.md)).

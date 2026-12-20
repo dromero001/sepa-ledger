@@ -214,7 +214,7 @@ private class Review(
             }
             return
         }
-        if (name != null && !name.value.equals(counterparty.name.value, ignoreCase = true)) {
+        if (name != null && !name.isSameCompanyAs(counterparty.name)) {
             problem(
                 SuggestedField.CREDITOR_NAME,
                 "The text names $name, but the counterparty with this IBAN is ${counterparty.name}",

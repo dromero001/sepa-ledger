@@ -100,6 +100,7 @@ class ConventionsTest {
                 "AssistantSettingsStore",
                 "LanguageModel",
                 "AuditLog",
+                "BankStatementReader",
                 "CurrentUser",
                 "IdGenerator",
                 "PaymentFileRenderer",

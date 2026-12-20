@@ -34,7 +34,8 @@ Owner decisions (19/12/2026): Kotlin + Compose Multiplatform Desktop; code, READ
    - **pain.001.001.09 export**: the selected SUBMITTED transfers of one debtor account in one batch file (Group
      Header, Payment Information, Credit Transfer Transaction Information), validated against the official XSD
      before writing; exporting marks them SENT.
-   - Settling or rejecting a SENT transfer is done by the user in v1 (camt.053 / pain.002 import comes later).
+   - Settling or rejecting a SENT transfer is done by the user in v1; since phase 5 an imported camt.053 statement
+     proposes which ones to settle (pain.002 import comes later).
 4. **Audit log**
    - Every command (who, when, what, result) is recorded in an append-only audit log, viewable and exportable to CSV.
 5. **Desktop UI** (Compose Desktop, Material 3, light/dark)
@@ -55,7 +56,28 @@ the `LanguageModel` port) and read-only: it explains rejected transfers and sugg
 whose fields the domain checks before they fill in the form; the user always reviews and confirms. Details, data sent
 and the handling of the API key in [ADR 11](adr/0011-optional-provider-neutral-assistant.md).
 
-Out of v1 (roadmap): camt.053 statement import and reconciliation, pain.002 status reports, SEPA Direct Debit
+## Phase 4: MCP server
+
+A second driving adapter beside the window, to show that the hexagonal architecture pays off: the same use cases,
+a new way in, no change to the core. `SEPA Ledger --mcp` serves the ledger to any MCP client over stdio, on the same
+SQLite file as the window (which can be open at the same time). Its tools read accounts, statements, counterparties
+and transfers, explain rejections with the built-in guide, validate IBANs and BICs, and create draft transfers with
+an idempotency key; none submits, exports, settles or rejects, so no money moves without a person in the desktop
+application. Its commands are audited with the MCP client as the actor. Details in
+[ADR 12](adr/0012-mcp-server-driving-adapter.md).
+
+## Phase 5: camt.053 import and reconciliation
+
+The first item of the roadmap, built as a documented case study of working with an AI agent
+([docs/case-study](case-study/camt053-with-agents.md)). The bank's camt.053.001.08 statement of an own account is
+validated against the official schema, stored once (importing the same file again changes nothing) and reconciled:
+each booked entry is matched against the transfers of the account by end-to-end id, amount, currency, creditor
+account and date. Reconciliation only proposes: a match is settled by the user's click through the existing settle
+command, which now records the bank entry it came from; mismatches name each difference, and unmatched entries say
+why. A *Bank statements* screen imports and shows the proposals; the MCP server reads them through two read-only
+tools. Details in [ADR 13](adr/0013-camt053-import-and-reconciliation.md).
+
+Out of v1 (roadmap): returns, balance comparison and matching without an end-to-end id for bank statements, pain.002 status reports, SEPA Direct Debit
 (pain.008), multi-currency, user accounts and roles, REST API.
 
 ## Architecture
@@ -69,10 +91,14 @@ application/   use cases (CreateTransfer, SubmitTransfer, ExportBatch, SettleTra
                for the screens, demo data, ports (repositories, clock, id generator, audit log, file writers).
                Transactions and idempotency here.
 infrastructure/persistence: SQLite through Exposed (or plain JDBC), Flyway migrations; one transaction per use case.
-infrastructure/iso20022:    pain.001.001.09 writer + XSD validation (official schema in resources).
+infrastructure/iso20022:    pain.001.001.09 writer and camt.053.001.08 reader, each validated against its official
+                            schema (in resources).
 infrastructure/assistant:   optional language model adapters (OpenAI-compatible, Anthropic) over the JDK HttpClient,
                             and the assistant settings file (ADR 11).
-app/           Compose Desktop UI (view models + screens) and the dependency wiring (app.wiring).
+mcp-server/    driving adapter: the MCP tools over the queries and the draft use case, served over stdio with the
+               official MCP Kotlin SDK (ADR 12).
+app/           Compose Desktop UI (view models + screens), the dependency wiring (app.wiring) and the launch modes
+               (window, --self-check, --mcp).
 architecture-tests/  Konsist tests of the dependency rules and conventions (ADR 9).
 ```
 

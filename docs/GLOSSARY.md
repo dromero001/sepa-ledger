@@ -19,7 +19,7 @@ Packages are abbreviated: `domain.*` is `io.github.dromero001.sepaledger.domain.
 | **balance** | The sum of a ledger account's postings, derived every time and never stored. For an own account it already excludes the funds reserved for transfers in flight. | A stored number. | available balance, saldo | `balanceOf`, `AccountOverview.balance` |
 | **reversal** | A journal entry with every posting of another one negated, which cancels it while keeping both on record. | Deleting or editing an entry. | cancellation, correction, storno | `JournalEntry.reversal`, `JournalEntry.reverses` |
 | **opening balance** | The first journal entry of an own account, from opening balance equity. | | initial deposit | `OpenAccount.openingBalance`, `Internal.OPENING_BALANCE_EQUITY` |
-| **statement** | The postings of one own account in booking order, each with the running balance. | The audit log. | history, extract | `AccountStatement`, `StatementLine`, `AccountStatementQuery` |
+| **statement** | The postings of one own account in booking order, each with the running balance. | The audit log; a *bank statement*, which comes from the bank. | history, extract | `AccountStatement`, `StatementLine`, `AccountStatementQuery` |
 | **money**, **amount** | An amount in a currency at the currency's scale (`BigDecimal`, never floating point). | A `Double`. | value, sum | `Money` |
 
 ## Parties and accounts
@@ -42,7 +42,7 @@ Packages are abbreviated: `domain.*` is `io.github.dromero001.sepaledger.domain.
 | **transfer** | An outgoing SEPA credit transfer, with its life cycle. | A payment message; a journal entry. | payment, order, transaction | `Transfer`, `TransferId` |
 | **credit transfer** | The SEPA Credit Transfer scheme (SCT), which every transfer here follows. Inside a pain.001 message, one transfer is a *credit transfer transaction*. | A direct debit (pain.008). | wire, bank transfer | `CreditTransferTransaction` |
 | **status** | Where a transfer is in its life cycle: DRAFT, SUBMITTED, SENT, SETTLED or REJECTED. | | state (in the UI) | `TransferStatus` |
-| **draft** | A created transfer that moves no money yet. | | pending | `TransferStatus.DRAFT`, `CreateTransfer` |
+| **draft** | A created transfer that moves no money yet. The only thing an MCP client can create. | | pending | `TransferStatus.DRAFT`, `CreateTransfer` |
 | **submit** | To approve a draft: its funds are reserved. Refused when the balance does not cover the amount. | Sending to the bank. | approve, confirm | `SubmitTransfer` |
 | **reservation** | The journal entry that moves a submitted transfer's amount from the debtor's account to SEPA clearing. | A hold outside the ledger. | hold, block | `SubmitTransferUseCase` |
 | **SEPA clearing** | The internal ledger account holding the funds of submitted and sent transfers until they settle or are rejected. | The interbank clearing process itself, which the ledger only reflects. | suspense, transit | `Internal.SEPA_CLEARING` |
@@ -69,13 +69,26 @@ Packages are abbreviated: `domain.*` is `io.github.dromero001.sepaledger.domain.
 | **payment file** | The file a delivery writes. | The payment message. | | `PaymentFileWriter` |
 | **control sum** | The sum of the amounts in a payment message, which the bank checks. | | total | `PaymentBatch.controlSum` |
 
+## Bank statements
+
+| Term | Means | Is not | Avoid | In the code |
+|------|-------|--------|-------|-------------|
+| **camt.053** | The ISO 20022 *Bank to Customer Statement* message, version `camt.053.001.08`: what the bank booked on an account. | pain.001 (what we send); our own *statement*. | MT940, bank file | `Camt053Reader`, `Camt053Schema` |
+| **bank statement** | One camt.053 statement of one own account, as the bank sent it, identified by the bank's statement id. | Our *statement* of an account, which the ledger derives. | extract, camt file | `BankStatement`, `StoredBankStatement`, `BankStatementId` |
+| **bank entry** | One movement a bank statement reports: an entry (`Ntry`), or one transaction of an entry the bank booked for several transfers together. Debit or credit, booked or not. | A *journal entry* of our ledger. | line, movement, booking | `BankEntry`, `EntryDirection` |
+| **import** | To read a bank statement file, store it once and reconcile it, in one audited command. Importing the same file again changes nothing. | Delivery (which writes our files for the bank). | upload, load | `ImportBankStatement`, the *Import camt.053...* button |
+| **reconciliation** | Matching each bank entry of a statement against our transfers, derived again each time it is shown. It only proposes. | Settlement, which a person does. | matching (as a noun), clearing | `Reconciliation`, `ReconcileBankStatementQuery` |
+| **proposal** | What reconciliation says about one bank entry: a *match* (a sent transfer that agrees in every respect, which can be settled), *already settled*, a *mismatch* (a transfer with the end-to-end id that disagrees) or *unmatched* (with the reason). | A command; a *suggestion* of the assistant. | result, hit | `ReconciliationProposal` |
+| **difference** | One way a bank entry and its transfer disagree: amount or currency, creditor account, booked before the requested execution date, a transfer never sent, a rejected one. | | discrepancy (in the code) | `Difference` |
+| **bank entry reference** | Which entry of which imported bank statement: the statement id and the entry's number in it, from 1. A settlement made from a statement keeps it, so the entry settles that transfer only. | The bank's own reference of the entry (`AcctSvcrRef`), which the transactions of a batch share. | | `BankEntryReference`, `SettleTransfer.bankEntry`, `SettlementRepository`, table `transfer_settlement` |
+
 ## Commands and records
 
 | Term | Means | Is not | Avoid | In the code |
 |------|-------|--------|-------|-------------|
 | **command** | A request to change something (open an account, submit a transfer...), handled by one use case in one transaction and recorded in the audit log. | A query. | action, operation | `OpenAccount`, `SubmitTransfer`... |
 | **use case** | The application service that handles one command. | | service, handler, interactor | `*UseCase` |
-| **query** | A read of the ledger for the screens; runs in a read transaction and is not audited. | | finder, report | `*Query` |
+| **query** | A read of the ledger for the screens and the MCP server's tools; runs in a read transaction and is not audited. | | finder, report | `*Query` |
 | **audit log** | The append-only record of every command: who, when, what and how it went (succeeded, rejected by a rule, failed). | The ledger or a statement. | audit trail, history, journal | `AuditLog`, the *Audit log* screen |
 | **audit record** | One entry of the audit log. | A journal entry. | log line, event | `AuditRecord` |
 | **outcome** | The result of an operation that can break a business rule: a success with a value, or a failure with a typed error. | An exception, which is kept for bugs and infrastructure failures. | result (for this) | `Outcome` |
@@ -86,12 +99,22 @@ Packages are abbreviated: `domain.*` is `io.github.dromero001.sepaledger.domain.
 
 | Term | Means | Is not | Avoid | In the code |
 |------|-------|--------|-------|-------------|
-| **assistant** | The optional help of a language model: it explains rejections and suggests transfers, and never changes anything (ADR 11). | A user; an automatic process. | AI, bot, copilot, agent | `ExplainRejectionUseCase`, `SuggestTransferUseCase`, the *Assistant* screen |
+| **assistant** | The optional help of a language model: it explains rejections and suggests transfers, and never changes anything (ADR 11). | A user; an automatic process; an MCP client. | AI, bot, copilot, agent | `ExplainRejectionUseCase`, `SuggestTransferUseCase`, the *Assistant* screen |
 | **language model** | The model behind the assistant, in the cloud or on the user's computer, reached through a provider's API. | The assistant itself, which is what the application does with it. | LLM (in the UI), AI | `LanguageModel`, `ModelError` |
 | **provider** | The kind of API the assistant talks to: none, OpenAI-compatible (Chat Completions) or Anthropic (Messages). | A particular company: one provider type covers many. | vendor | `AssistantProvider`, `AssistantSettings` |
 | **assistant settings** | Provider, base URL, model and API key, kept outside the ledger in a file only the user can read. | Part of the ledger or the audit log. | config, preferences | `AssistantSettingsStore`, `ConfigureAssistant` |
 | **rejection explanation** | What a reject reason means in plain words and what the user can do next; built in for every reason, so it needs no assistant. | The reject reason's standard description. | help text | `RejectionGuide`, `RejectionExplanation` |
 | **suggestion** | Fields the assistant read out of a pasted text, checked by the domain's rules, that fill in the new transfer form for the user to review. Never trusted, never executed. | A draft transfer, which only the user creates. | draft (for this), autofill | `TransferSuggestion`, `SuggestionProblem` |
+
+## The MCP server
+
+| Term | Means | Is not | Avoid | In the code |
+|------|-------|--------|-------|-------------|
+| **MCP** | The Model Context Protocol: the open protocol through which an AI application calls the tools of another program (ADR 12). | A product or a vendor. | plugin | `mcp` package |
+| **MCP server** | SEPA Ledger started with `--mcp`: it offers tools to one MCP client over its standard input and output, on the same ledger as the window. | A network server; the assistant. | API, bot, agent | `LedgerMcpServer`, `McpLauncher` |
+| **MCP client** | The application that starts the MCP server and calls its tools for a person, such as a desktop assistant or a coding agent. It names itself when it connects. | The user; the assistant of ADR 11, which is inside the application. | bot, AI | `McpClientUser` |
+| **tool** | One operation the MCP server offers: it reads its arguments through the domain's parsers and calls one query or the use case that creates drafts. | A use case. | function, endpoint | `LedgerTool`, `LedgerTools` |
+| **actor** | Who the audit log records as running a command: the operating system's user, or that user through an MCP client. | The debtor of a transfer. | author, principal | `CurrentUser`, `AuditRecord.user`, `McpClientUser` |
 
 ## How the code was checked against this glossary
 

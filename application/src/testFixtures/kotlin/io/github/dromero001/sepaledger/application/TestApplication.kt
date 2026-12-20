@@ -1,5 +1,6 @@
 package io.github.dromero001.sepaledger.application
 
+import io.github.dromero001.sepaledger.application.port.CurrentUser
 import io.github.dromero001.sepaledger.domain.account.Bic
 import io.github.dromero001.sepaledger.domain.account.Counterparty
 import io.github.dromero001.sepaledger.domain.account.OwnAccount
@@ -19,7 +20,7 @@ import java.time.Instant
 class TestApplication(
     val clock: MutableClock = MutableClock(Instant.parse("2026-12-19T09:00:00Z")),
     persistence: Persistence = InMemoryPersistence(),
-    val currentUser: FixedCurrentUser = FixedCurrentUser(),
+    val currentUser: CurrentUser = FixedCurrentUser(),
 ) {
     val transactions = persistence.transactions
     val accounts = persistence.accounts
@@ -28,12 +29,15 @@ class TestApplication(
     val ledger = persistence.ledger
     val auditLog = persistence.auditLog
     val paymentMessages = persistence.paymentMessages
+    val bankStatements = persistence.bankStatements
+    val settlements = persistence.settlements
     val ids = SequentialIdGenerator()
     val paymentFileRenderer = RecordingPaymentFileRenderer()
     val paymentFiles = InMemoryPaymentFileWriter()
     val reports = InMemoryReportWriter()
     val languageModel = FakeLanguageModel()
     val assistantSettings = InMemoryAssistantSettingsStore()
+    val bankStatementReader = FakeBankStatementReader()
     private val commands = CommandExecutor(transactions, auditLog, clock, currentUser)
 
     val openAccount = OpenAccountUseCase(accounts, ledger, ids, clock, commands)
@@ -52,15 +56,38 @@ class TestApplication(
             commands,
         )
     val deliverPaymentFile = DeliverPaymentFileUseCase(paymentMessages, paymentFiles, clock, commands)
-    val settleTransfer = SettleTransferUseCase(transfers, ledger, ids, clock, commands)
+    val settleTransfer = SettleTransferUseCase(transfers, ledger, bankStatements, settlements, ids, clock, commands)
     val rejectTransfer = RejectTransferUseCase(transfers, ledger, ids, clock, commands)
+    val importBankStatement =
+        ImportBankStatementUseCase(
+            bankStatementReader,
+            accounts,
+            counterparties,
+            transfers,
+            bankStatements,
+            settlements,
+            clock,
+            commands,
+        )
 
     val listAccounts = ListAccountsQuery(transactions, accounts, ledger)
     val accountStatement = AccountStatementQuery(transactions, accounts, ledger)
     val listTransfers = ListTransfersQuery(transactions, accounts, counterparties, transfers)
+    val findTransfer = FindTransferQuery(transactions, accounts, counterparties, transfers, ledger)
     val listCounterparties = ListCounterpartiesQuery(transactions, counterparties)
     val listPaymentMessages = ListPaymentMessagesQuery(transactions, paymentMessages)
     val listAuditRecords = ListAuditRecordsQuery(transactions, auditLog)
+    val listBankStatements = ListBankStatementsQuery(transactions, accounts, bankStatements)
+    val reconcileBankStatement =
+        ReconcileBankStatementQuery(
+            transactions,
+            bankStatementReader,
+            accounts,
+            counterparties,
+            transfers,
+            bankStatements,
+            settlements,
+        )
     val exportAuditLog = ExportAuditLogUseCase(auditLog, reports, commands)
     val explainRejection =
         ExplainRejectionUseCase(transactions, accounts, counterparties, transfers, languageModel, commands)

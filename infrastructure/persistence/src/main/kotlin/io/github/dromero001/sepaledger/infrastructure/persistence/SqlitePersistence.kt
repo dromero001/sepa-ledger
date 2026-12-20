@@ -2,9 +2,11 @@ package io.github.dromero001.sepaledger.infrastructure.persistence
 
 import io.github.dromero001.sepaledger.application.port.AccountRepository
 import io.github.dromero001.sepaledger.application.port.AuditLog
+import io.github.dromero001.sepaledger.application.port.BankStatementRepository
 import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
 import io.github.dromero001.sepaledger.application.port.LedgerRepository
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
+import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransactionRunner
 import io.github.dromero001.sepaledger.application.port.TransferRepository
 import org.flywaydb.core.Flyway
@@ -26,6 +28,8 @@ class SqlitePersistence private constructor(
     val ledger: LedgerRepository = SqliteLedgerRepository(jdbcTransactions)
     val auditLog: AuditLog = SqliteAuditLog(jdbcTransactions)
     val paymentMessages: PaymentMessageRepository = SqlitePaymentMessageRepository(jdbcTransactions)
+    val bankStatements: BankStatementRepository = SqliteBankStatementRepository(jdbcTransactions)
+    val settlements: SettlementRepository = SqliteSettlementRepository(jdbcTransactions)
 
     companion object {
         private const val BUSY_TIMEOUT_MILLIS = 5_000

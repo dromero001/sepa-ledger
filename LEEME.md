@@ -35,6 +35,12 @@ El libro se guarda en un fichero SQLite en la carpeta de datos de la aplicación
 - **Exportación pain.001.001.09**, validada contra el XSD oficial y guardada en la misma transacción que marca las
   transferencias como enviadas; el fichero se entrega después en la carpeta elegida, se puede volver a entregar con el
   mismo identificador de mensaje y nunca sobrescribe otro fichero.
+- **Conciliación camt.053**: se importa el extracto camt.053.001.08 que da el banco para una cuenta, validado contra el
+  esquema oficial; cada apunte contabilizado se cruza con las transferencias enviadas por referencia de extremo a
+  extremo, importe, divisa, cuenta del acreedor y fecha, y la pantalla propone qué liquidar, nombra cada discrepancia y
+  explica por qué un apunte no casa con nada. Solo propone: cada liquidación la confirma el usuario en un diálogo que nombra la transferencia, el acreedor y el
+  apunte del banco, y queda auditada con el
+  apunte del banco del que viene. Importar dos veces el mismo fichero no cambia nada.
 - **Reglas SEPA**: juego de caracteres y longitudes SEPA; las transferencias con un banco de fuera del Espacio
   Económico Europeo exigen la dirección postal estructurada de las partes (Reglamento UE 2023/1113).
 - **Registro de auditoría** de cada orden (quién, cuándo, qué y con qué resultado, también las rechazadas y las que
@@ -43,6 +49,10 @@ El libro se guarda en un fichero SQLite en la carpeta de datos de la aplicación
   transferencia rechazada y lee una factura pegada para rellenar el formulario de nueva transferencia. Solo sugiere:
   cada campo pasa por las mismas reglas del dominio que uno tecleado y el usuario revisa y crea el borrador. Por
   defecto no hay ninguno configurado y la aplicación funciona entera sin él.
+- **Servidor MCP**: con `SEPA Ledger --mcp`, cualquier cliente MCP (un asistente de escritorio, un agente de
+  programación, un IDE) puede consultar cuentas, extractos, transferencias y la conciliación de los extractos
+  bancarios importados, explicar rechazos, validar IBAN y BIC y
+  crear borradores de transferencia, sobre el mismo libro que la ventana y a la vez. Ninguna herramienta mueve dinero.
 - **Interfaz** Material 3 en claro y oscuro; los errores se muestran como mensajes, nunca como trazas, y el trabajo
   con la base de datos va en un hilo aparte para que la ventana no se congele.
 
@@ -67,12 +77,52 @@ respuesta. La configuración se guarda en `assistant.properties`, junto a la bas
 usuario; la clave nunca entra en el libro, la auditoría ni los registros. Detalles en el
 [ADR 11](docs/adr/0011-optional-provider-neutral-assistant.md).
 
+## Servidor MCP
+
+La aplicación instalada es también un servidor del [Model Context Protocol](https://modelcontextprotocol.io): arrancada
+con `--mcp`, atiende a un cliente MCP por su entrada y salida estándar. Es el mismo programa, con los mismos casos de
+uso y la misma base de datos que la ventana, que puede seguir abierta al mismo tiempo.
+
+- **Herramientas**: `list_accounts`, `list_counterparties`, `get_account_statement` (paginado), `list_transfers`,
+  `get_transfer`, `explain_rejection` (la guía integrada, sin IA), `validate_iban`, `validate_bic` y
+  `create_draft_transfer` (con clave de idempotencia obligatoria).
+- **No mueve dinero**: no hay herramienta para enviar, exportar, entregar, liquidar ni rechazar transferencias, ni para
+  añadir contrapartes. Un borrador no reserva nada y espera en la lista hasta que una persona lo envíe desde la ventana.
+- **Auditado**: crear un borrador queda en el registro de auditoría como cualquier orden, con el actor
+  `<usuario> via MCP client <cliente> <versión>`.
+- **Estricto**: los importes van como texto decimal en euros (`"1250.00"`), nunca como números JSON; un argumento
+  desconocido o mal formado se rechaza con un error tipado, nunca se adivina. Los nombres y conceptos se declaran datos
+  no fiables, nunca instrucciones.
+
+**Configurar un cliente.** Todos necesitan lo mismo: el lanzador instalado como orden y el argumento `--mcp`. El
+lanzador es `SEPA Ledger.exe` en la carpeta de instalación en Windows (clic derecho en la entrada del menú Inicio,
+*Abrir la ubicación del archivo*), `/Applications/SEPA Ledger.app/Contents/MacOS/SEPA Ledger` en macOS y
+`/opt/sepa-ledger/bin/SEPA Ledger` en Linux. En los clientes que se configuran con un JSON (como
+`claude_desktop_config.json` de Claude Desktop, y la mayoría con una clave `mcpServers` parecida):
+
+```json
+{
+  "mcpServers": {
+    "sepa-ledger": {
+      "command": "/Applications/SEPA Ledger.app/Contents/MacOS/SEPA Ledger",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+Con Claude Code: `claude mcp add sepa-ledger -- "/Applications/SEPA Ledger.app/Contents/MacOS/SEPA Ledger" --mcp`.
+Con `--database <fichero>` se sirve otro fichero de libro. Detalles y motivos en el
+[ADR 12](docs/adr/0012-mcp-server-driving-adapter.md).
+
 ## Arquitectura
 
 Hexagonal, con un módulo de Gradle por capa: `domain` (sin dependencias), `application` (casos de uso, consultas y
-puertos), `infrastructure:persistence` (SQLite con JDBC y Flyway), `infrastructure:iso20022` (pain.001 y su XSD), `infrastructure:assistant` (adaptadores de modelos de lenguaje y
+puertos), `infrastructure:persistence` (SQLite con JDBC y Flyway), `infrastructure:iso20022` (pain.001, camt.053 y sus XSD oficiales), `infrastructure:assistant` (adaptadores de modelos de lenguaje y
 fichero de configuración del asistente),
-`app` (pantallas Compose, *view models* y la composición de los adaptadores) y `architecture-tests` (las reglas de
+`mcp-server` (el servidor MCP: un adaptador de entrada, como la interfaz, sobre las consultas y el caso de uso de
+borradores), `app` (pantallas Compose, *view models*, los modos de arranque y la composición de los adaptadores) y
+`architecture-tests` (las reglas de
 arquitectura como pruebas con Konsist). Las decisiones están en [docs/adr](docs/adr) y el vocabulario del dominio, en
 el [glosario](docs/GLOSSARY.md).
 
@@ -84,15 +134,27 @@ el [glosario](docs/GLOSSARY.md).
 ./gradlew packageDistributionForCurrentOS  # instalador del sistema actual (msi, dmg o deb)
 ```
 
-`check` ejecuta 421 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite,
-de validación contra el XSD, de los adaptadores de modelos contra un servidor HTTP local de pega (sin red ni clave), de *view models*, de interfaz con Compose (sin pantalla) y de arquitectura. La cobertura
-de líneas es del 99 % en dominio, aplicación e infraestructura (regla: 95 %) y del 98 % en la interfaz (regla propia:
+`check` ejecuta 586 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite
+(también con dos procesos escribiendo a la vez en el mismo fichero), de validación contra los XSD (pain.001 y camt.053), de los adaptadores de
+modelos contra un servidor HTTP local de pega (sin red ni clave), del servidor MCP (sus herramientas y el protocolo por
+la entrada y salida estándar), de *view models*, de interfaz con Compose (sin pantalla) y de arquitectura. La cobertura
+de líneas es del 99 % en dominio, aplicación, infraestructura y servidor MCP (regla: 95 %) y del 98 % en la interfaz (regla propia:
 90 %). La integración continua (GitHub Actions) ejecuta `check` en cada *push* y, con cada etiqueta `v*`, construye y
 comprueba los tres instaladores y los adjunta a la versión.
 
+## Caso de estudio: hecho con un agente de IA
+
+La importación y conciliación de camt.053 la construyó un agente de IA (Claude Code) con las reglas de David, y el
+proceso entero está documentado en inglés en
+[docs/case-study/camt053-with-agents.md](docs/case-study/camt053-with-agents.md): la especificación escrita antes del
+código, el plan, los *commits* con pruebas primero y sus horas, lo que el agente hizo mal y cómo lo detectaron las
+pruebas, la revisión automática por IA del *pull request* con un veredicto para cada hallazgo, y lo que quedó para la
+revisión humana antes de fusionar.
+
 ## Hoja de ruta
 
-camt.053 (extractos y conciliación), pain.002 (informes de estado), pain.008 (adeudos directos SEPA) y, para el
+Para los extractos bancarios: devoluciones, comparar el saldo final del banco con el del libro, varios extractos por
+fichero y casar apuntes sin referencia de extremo a extremo. Además, pain.002 (informes de estado), pain.008 (adeudos directos SEPA) y, para el
 asistente, guardar la clave en el llavero del sistema y responder preguntas sobre el libro con consultas de solo
 lectura.
 

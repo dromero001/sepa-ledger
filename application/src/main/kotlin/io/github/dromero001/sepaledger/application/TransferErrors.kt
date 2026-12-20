@@ -2,6 +2,7 @@ package io.github.dromero001.sepaledger.application
 
 import io.github.dromero001.sepaledger.domain.DomainError
 import io.github.dromero001.sepaledger.domain.money.Money
+import io.github.dromero001.sepaledger.domain.reconciliation.BankEntryReference
 import io.github.dromero001.sepaledger.domain.transfer.TransferError
 import io.github.dromero001.sepaledger.domain.transfer.TransferId
 
@@ -48,4 +49,19 @@ data class TransitionNotAllowed(
     SettleTransferError,
     RejectTransferError {
     override val message = cause.message
+}
+
+/** A settlement names a bank entry that no imported statement of the debtor's account has. */
+data class BankEntryNotFound(
+    val entry: BankEntryReference,
+) : SettleTransferError {
+    override val message = "There is no $entry among the imported statements of the debtor's account"
+}
+
+/** A bank entry already settled a transfer; it cannot be the evidence of a second one. */
+data class BankEntryAlreadySettledATransfer(
+    val entry: BankEntryReference,
+    val transferId: TransferId,
+) : SettleTransferError {
+    override val message = "The bank entry ($entry) already settled transfer $transferId"
 }

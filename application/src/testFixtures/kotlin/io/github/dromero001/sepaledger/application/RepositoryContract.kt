@@ -4,9 +4,11 @@ import io.github.dromero001.sepaledger.application.port.AccountRepository
 import io.github.dromero001.sepaledger.application.port.AuditLog
 import io.github.dromero001.sepaledger.application.port.AuditRecord
 import io.github.dromero001.sepaledger.application.port.AuditResult
+import io.github.dromero001.sepaledger.application.port.BankStatementRepository
 import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
 import io.github.dromero001.sepaledger.application.port.LedgerRepository
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
+import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransactionRunner
 import io.github.dromero001.sepaledger.application.port.TransferRepository
 import io.github.dromero001.sepaledger.domain.account.AccountId
@@ -27,6 +29,8 @@ import io.github.dromero001.sepaledger.domain.ledger.Posting
 import io.github.dromero001.sepaledger.domain.money.EUR
 import io.github.dromero001.sepaledger.domain.money.Money
 import io.github.dromero001.sepaledger.domain.money.eur
+import io.github.dromero001.sepaledger.domain.reconciliation.BankEntryReference
+import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
 import io.github.dromero001.sepaledger.domain.sepa.EndToEndId
 import io.github.dromero001.sepaledger.domain.sepa.RemittanceInformation
 import io.github.dromero001.sepaledger.domain.shouldSucceed
@@ -56,6 +60,8 @@ abstract class RepositoryContract {
     protected abstract val ledger: LedgerRepository
     protected abstract val auditLog: AuditLog
     protected abstract val paymentMessages: PaymentMessageRepository
+    protected abstract val bankStatements: BankStatementRepository
+    protected abstract val settlements: SettlementRepository
 
     private val at = Instant.parse("2026-12-19T10:15:30.123456Z")
     private val debtor =
@@ -286,5 +292,75 @@ abstract class RepositoryContract {
         }
 
         tx { paymentMessages.findAll() } shouldBe listOf(first, second)
+    }
+
+    private fun bankStatement(
+        statementId: String,
+        document: String = "<Document>$statementId</Document>",
+        importedAt: Instant = at,
+    ) = StoredBankStatement(
+        accountId = debtor.id,
+        statementId = BankStatementId.parse(statementId).shouldSucceed(),
+        messageId = "MSG-$statementId",
+        createdAt = at.minusSeconds(3600),
+        importedAt = importedAt,
+        fileName = "$statementId.xml",
+        numberOfEntries = 3,
+        document = BankStatementDocument(document.toByteArray()),
+    )
+
+    @Test
+    fun `stores bank statements with their document and finds them by account and statement id`() {
+        tx { accounts.add(debtor) }
+        val statement = bankStatement("STMT-1")
+        tx { bankStatements.add(statement) }
+
+        tx { bankStatements.find(debtor.id, statement.statementId) } shouldBe statement
+        tx { bankStatements.find(debtor.id, BankStatementId.parse("STMT-2").shouldSucceed()) }.shouldBeNull()
+        tx { bankStatements.find(AccountId(UUID(9, 9)), statement.statementId) }.shouldBeNull()
+    }
+
+    @Test
+    fun `lists the bank statements in the order they were imported, without their documents`() {
+        tx { accounts.add(debtor) }
+        val first = bankStatement("STMT-B")
+        val second = bankStatement("STMT-A", importedAt = at.plusSeconds(60))
+        tx {
+            bankStatements.add(first)
+            bankStatements.add(second)
+        }
+
+        tx { bankStatements.findAll() } shouldBe listOf(first.summary, second.summary)
+    }
+
+    @Test
+    fun `refuses a second bank statement with the same account and statement id`() {
+        tx { accounts.add(debtor) }
+        tx { bankStatements.add(bankStatement("STMT-1")) }
+
+        shouldThrowAny { tx { bankStatements.add(bankStatement("STMT-1", document = "<Document>other</Document>")) } }
+        tx { bankStatements.findAll() }.size shouldBe 1
+    }
+
+    @Test
+    fun `keeps the bank entry each settlement came from, one transfer per entry and one entry per transfer`() {
+        givenParties()
+        val statement = bankStatement("STMT-1")
+        tx {
+            bankStatements.add(statement)
+            transfers.add(draft(1, key = "k1"))
+            transfers.add(draft(2, key = "k2"))
+        }
+        val first = BankEntryReference(statement.statementId, 1)
+        tx { settlements.add(TransferId(UUID(7, 1)), debtor.id, first) }
+
+        tx { settlements.findAll() } shouldBe mapOf(TransferId(UUID(7, 1)) to first)
+        tx { settlements.transferSettledFrom(debtor.id, first) } shouldBe TransferId(UUID(7, 1))
+        tx { settlements.transferSettledFrom(debtor.id, BankEntryReference(statement.statementId, 2)) }.shouldBeNull()
+        shouldThrowAny { tx { settlements.add(TransferId(UUID(7, 2)), debtor.id, first) } }
+        shouldThrowAny {
+            tx { settlements.add(TransferId(UUID(7, 1)), debtor.id, BankEntryReference(statement.statementId, 2)) }
+        }
+        tx { settlements.findAll() }.size shouldBe 1
     }
 }

@@ -1,6 +1,8 @@
 package io.github.dromero001.sepaledger.application.port
 
+import io.github.dromero001.sepaledger.application.BankStatementSummary
 import io.github.dromero001.sepaledger.application.PaymentMessage
+import io.github.dromero001.sepaledger.application.StoredBankStatement
 import io.github.dromero001.sepaledger.domain.account.AccountId
 import io.github.dromero001.sepaledger.domain.account.Counterparty
 import io.github.dromero001.sepaledger.domain.account.CounterpartyId
@@ -9,6 +11,8 @@ import io.github.dromero001.sepaledger.domain.account.OwnAccount
 import io.github.dromero001.sepaledger.domain.ledger.JournalEntry
 import io.github.dromero001.sepaledger.domain.ledger.LedgerAccount
 import io.github.dromero001.sepaledger.domain.money.Money
+import io.github.dromero001.sepaledger.domain.reconciliation.BankEntryReference
+import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
 import io.github.dromero001.sepaledger.domain.transfer.IdempotencyKey
 import io.github.dromero001.sepaledger.domain.transfer.MessageId
 import io.github.dromero001.sepaledger.domain.transfer.Transfer
@@ -83,4 +87,39 @@ interface PaymentMessageRepository {
         destination: String,
         deliveredAt: Instant,
     )
+}
+
+/** The imported bank statements, kept as the bank sent them; never changed or removed. */
+interface BankStatementRepository {
+    /** Stores a new statement. Its account and statement id must be unique: storing a second one fails. */
+    fun add(statement: StoredBankStatement)
+
+    fun find(
+        accountId: AccountId,
+        statementId: BankStatementId,
+    ): StoredBankStatement?
+
+    /** Every statement, in the order they were imported, without the documents, which a list does not need. */
+    fun findAll(): List<BankStatementSummary>
+}
+
+/**
+ * Which bank entry each settlement came from, when a person settled a transfer from an imported bank statement
+ * (ADR 13). Append-only: one entry settles at most one transfer, and a transfer is settled from at most one entry.
+ */
+interface SettlementRepository {
+    fun add(
+        transferId: TransferId,
+        accountId: AccountId,
+        entry: BankEntryReference,
+    )
+
+    /** Every transfer settled from a bank entry, with that entry. */
+    fun findAll(): Map<TransferId, BankEntryReference>
+
+    /** The transfer settled from [entry] of a statement of [accountId], if any. */
+    fun transferSettledFrom(
+        accountId: AccountId,
+        entry: BankEntryReference,
+    ): TransferId?
 }

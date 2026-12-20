@@ -18,6 +18,8 @@ class SqliteRepositoriesTest : RepositoryContract() {
     override val ledger = persistence.ledger
     override val auditLog = persistence.auditLog
     override val paymentMessages = persistence.paymentMessages
+    override val bankStatements = persistence.bankStatements
+    override val settlements = persistence.settlements
 
     @OptIn(ExperimentalPathApi::class)
     @AfterEach

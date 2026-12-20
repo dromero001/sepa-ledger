@@ -144,13 +144,32 @@ class TransfersViewModelTest : ViewModelTest() {
     }
 
     @Test
-    fun `marks a sent transfer as settled`() {
+    fun `asks for confirmation before marking a transfer settled, and settles nothing when cancelled`() {
         val sent = app.givenSentTransfer(debtor, creditor)
         viewModel.refresh()
 
-        viewModel.settle(sent.id)
+        viewModel.startSettling(sent.id)
+        viewModel.state.value.settling
+            ?.transfer
+            ?.id shouldBe sent.id
+        viewModel.cancelSettling()
+
+        viewModel.state.value.settling
+            .shouldBeNull()
+        statuses shouldBe listOf(TransferStatus.SENT)
+    }
+
+    @Test
+    fun `marks a sent transfer as settled once the user confirms`() {
+        val sent = app.givenSentTransfer(debtor, creditor)
+        viewModel.refresh()
+
+        viewModel.startSettling(sent.id)
+        viewModel.confirmSettling()
 
         statuses shouldBe listOf(TransferStatus.SETTLED)
+        viewModel.state.value.settling
+            .shouldBeNull()
         lastNotice shouldBe "Settled the transfer of 100.00 EUR to Northwind Traders"
     }
 

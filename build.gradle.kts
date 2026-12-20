@@ -10,6 +10,7 @@ dependencies {
     kover(project(":infrastructure:persistence"))
     kover(project(":infrastructure:iso20022"))
     kover(project(":infrastructure:assistant"))
+    kover(project(":mcp-server"))
 }
 
 kover {

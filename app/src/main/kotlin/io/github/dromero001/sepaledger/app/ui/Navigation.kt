@@ -19,6 +19,8 @@ sealed interface Screen {
 
     data object NewTransfer : Screen
 
+    data object BankStatements : Screen
+
     data object AuditLog : Screen
 
     data object Assistant : Screen

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -47,6 +48,8 @@ import io.github.dromero001.sepaledger.app.ui.common.Notices
 import io.github.dromero001.sepaledger.app.ui.common.Worker
 import io.github.dromero001.sepaledger.app.ui.counterparties.CounterpartiesScreen
 import io.github.dromero001.sepaledger.app.ui.counterparties.CounterpartiesViewModel
+import io.github.dromero001.sepaledger.app.ui.statements.BankStatementsScreen
+import io.github.dromero001.sepaledger.app.ui.statements.BankStatementsViewModel
 import io.github.dromero001.sepaledger.app.ui.theme.SepaLedgerTheme
 import io.github.dromero001.sepaledger.app.ui.transfers.NewTransferScreen
 import io.github.dromero001.sepaledger.app.ui.transfers.NewTransferViewModel
@@ -74,6 +77,7 @@ fun SepaLedgerApp(
     val explanations = remember { RejectionExplanationViewModel(services, worker, notices) }
     val newTransfer = remember { NewTransferViewModel(services, worker, notices, newIdempotencyKey) }
     val auditLog = remember { AuditLogViewModel(services, worker, notices) }
+    val bankStatements = remember { BankStatementsViewModel(services, worker, notices) }
     val assistant = remember { AssistantSettingsViewModel(services, worker, notices) }
     var dark by remember(darkTheme) { mutableStateOf(darkTheme) }
     val screen by navigator.current.collectAsState()
@@ -106,6 +110,9 @@ fun SepaLedgerApp(
                             Icons.AutoMirrored.Filled.Send,
                             screen == Screen.Transfers || screen == Screen.NewTransfer,
                         ) { navigator.goTo(Screen.Transfers) }
+                        RailItem("Bank statements", Icons.Filled.CheckCircle, screen == Screen.BankStatements) {
+                            navigator.goTo(Screen.BankStatements)
+                        }
                         RailItem("Audit log", Icons.AutoMirrored.Filled.List, screen == Screen.AuditLog) {
                             navigator.goTo(Screen.AuditLog)
                         }
@@ -159,6 +166,10 @@ fun SepaLedgerApp(
                                         onCreated = { navigator.goTo(Screen.Transfers) },
                                         onCancel = { navigator.goTo(Screen.Transfers) },
                                     )
+                                }
+
+                                Screen.BankStatements -> {
+                                    BankStatementsScreen(bankStatements, fileDialogs)
                                 }
 
                                 Screen.AuditLog -> {

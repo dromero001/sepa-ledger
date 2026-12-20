@@ -35,6 +35,12 @@ class SqliteSchemaTest {
                                          control_sum_minor, currency, document)
             VALUES ('M1', 'a1', '2026-12-19T10:00:00Z', 1, 10000, 'EUR', X'3C446F63756D656E742F3E')
             """,
+            """
+            INSERT INTO bank_statement (account_id, statement_id, message_id, created_at, imported_at, file_name,
+                                        number_of_entries, document)
+            VALUES ('a1', 'S1', 'M-S1', '2026-12-19T18:00:00Z', '2026-12-20T08:00:00Z', 'S1.xml', 2,
+                    X'3C446F63756D656E742F3E')
+            """,
         )
     }
 
@@ -137,5 +143,38 @@ class SqliteSchemaTest {
             "cannot change"
         refused("DELETE FROM payment_message") shouldContain "cannot be deleted"
         sql("UPDATE payment_message SET delivered_to = 'batch.xml', delivered_at = '2026-12-19T11:00:00Z'")
+    }
+
+    @Test
+    fun `keeps an imported bank statement as it was, for ever`() {
+        refused("UPDATE bank_statement SET document = X'00'") shouldContain "bank statements are append-only"
+        refused("UPDATE bank_statement SET file_name = 'other.xml'") shouldContain "bank statements are append-only"
+        refused("DELETE FROM bank_statement") shouldContain "bank statements are append-only"
+    }
+
+    @Test
+    fun `keeps the bank entry a transfer was settled from, for ever, and each entry for one transfer only`() {
+        sql(
+            "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
+                "VALUES ('t1', 'a1', 'S1', 1)",
+        )
+
+        refused("UPDATE transfer_settlement SET entry_number = 2") shouldContain "settlements are append-only"
+        refused("DELETE FROM transfer_settlement") shouldContain "settlements are append-only"
+        refused(
+            "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
+                "VALUES ('t1', 'a1', 'S1', 2)",
+        ) shouldContain "UNIQUE"
+        sql(
+            """
+            INSERT INTO transfer (id, idempotency_key, debtor_account_id, counterparty_id, amount_minor, currency,
+                                  end_to_end_id, remittance_information, requested_execution_date, created_at, status)
+            VALUES ('t2', 'k2', 'a1', 'c1', 10000, 'EUR', 'E2E-2', NULL, '2026-12-21', '2026-12-19T10:00:00Z', 'DRAFT')
+            """,
+        )
+        refused(
+            "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
+                "VALUES ('t2', 'a1', 'NOT-IMPORTED', 1)",
+        ) shouldContain "FOREIGN KEY"
     }
 }

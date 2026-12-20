@@ -27,6 +27,7 @@ include(
     ":infrastructure:persistence",
     ":infrastructure:iso20022",
     ":infrastructure:assistant",
+    ":mcp-server",
     ":app",
     ":architecture-tests",
 )
