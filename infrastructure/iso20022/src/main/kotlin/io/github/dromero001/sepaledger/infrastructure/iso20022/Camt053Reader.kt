@@ -17,7 +17,9 @@ import org.w3c.dom.Element
 import org.xml.sax.ErrorHandler
 import org.xml.sax.SAXParseException
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Currency
@@ -41,6 +43,9 @@ class Camt053Reader(
                 parse(document)
             } catch (notReadable: SAXParseException) {
                 return unreadable(Iso20022Schema.describe(notReadable))
+            } catch (notDecodable: IOException) {
+                // The bytes are in memory: this is an encoding the JDK does not know, or bytes that are not in it.
+                return unreadable("Its text cannot be read: ${notDecodable.message}")
             }
         schema.validate(document).firstOrNull()?.let { return unreadable(it) }
         return try {
@@ -74,6 +79,8 @@ class Camt053Reader(
         }
         val statement = statements.single()
         val header = message.child("GrpHdr")
+        refusePartOfAStatement(header.optional("MsgPgntn"))
+        refusePartOfAStatement(statement.optional("StmtPgntn"))
         val iban =
             statement
                 .child("Acct")
@@ -90,6 +97,15 @@ class Camt053Reader(
         )
     }
 
+    /** Pages of one statement share its id: importing one would leave the others out, and refuse them afterwards. */
+    private fun refusePartOfAStatement(pagination: Element?) {
+        val page = pagination?.child("PgNb")?.text() ?: return
+        val last = pagination.child("LastPgInd").text() in setOf("true", "1")
+        if (page.toBigInteger() != BigInteger.ONE || !last) {
+            refuse("The file is page $page of a longer statement; ask the bank for the statement in one file")
+        }
+    }
+
     /** One bank entry per transaction of the entry, or one for the entry itself when it details none. */
     private fun entriesOf(entry: Element): List<BankEntry> {
         val amount = money(entry.child("Amt"))
@@ -98,6 +114,8 @@ class Camt053Reader(
         // The value date stands in when the bank gives no booking date, so that the date rule always has a date.
         val bookingDate = (entry.optional("BookgDt") ?: entry.optional("ValDt"))?.let(::date)
         val direction = direction(entry.child("CdtDbtInd").text())
+        val servicerReference = entry.optional("AcctSvcrRef")?.text()
+        val reversal = entry.optional("RvslInd")?.text() in setOf("true", "1")
         val transactions = entry.children("NtryDtls").flatMap { it.children("TxDtls") }
         val bankEntry = { transactionAmount: Money, transaction: Element? ->
             val parties = transaction?.optional("RltdPties")
@@ -108,12 +126,7 @@ class Camt053Reader(
                 booked = booked,
                 bookingDate = bookingDate,
                 endToEndId = transaction?.optional("Refs")?.optional("EndToEndId")?.text(),
-                creditorAccount =
-                    parties
-                        ?.optional("CdtrAcct")
-                        ?.child("Id")
-                        ?.optional("IBAN")
-                        ?.text(),
+                creditorAccount = parties?.optional("CdtrAcct")?.let(::ibanOf),
                 creditorName =
                     parties
                         ?.optional("Cdtr")
@@ -126,15 +139,14 @@ class Camt053Reader(
                         ?.children("Ustrd")
                         ?.joinToString(" ") { it.text() }
                         ?.takeIf { it.isNotEmpty() },
+                reversal = reversal,
+                servicerReference = servicerReference,
             )
         }
         return when (transactions.size) {
-            0 -> {
-                listOf(bankEntry(amount, null))
-            }
-
-            1 -> {
-                listOf(bankEntry(transactionAmount(transactions.single()) ?: amount, transactions.single()))
+            // What the bank booked is the entry's amount: if its only transaction says another, the difference shows.
+            0, 1 -> {
+                listOf(bankEntry(amount, transactions.singleOrNull()))
             }
 
             else -> {
@@ -154,6 +166,9 @@ class Camt053Reader(
             }
         }
     }
+
+    /** The IBAN that identifies an account, if it is an IBAN that does. */
+    private fun ibanOf(account: Element): String? = account.child("Id").optional("IBAN")?.text()
 
     private fun transactionAmount(transaction: Element): Money? =
         (

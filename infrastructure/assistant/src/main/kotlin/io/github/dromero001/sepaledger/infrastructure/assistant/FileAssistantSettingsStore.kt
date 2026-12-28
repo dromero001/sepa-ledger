@@ -3,6 +3,9 @@ package io.github.dromero001.sepaledger.infrastructure.assistant
 import io.github.dromero001.sepaledger.application.port.AssistantProvider
 import io.github.dromero001.sepaledger.application.port.AssistantSettings
 import io.github.dromero001.sepaledger.application.port.AssistantSettingsStore
+import java.io.StringReader
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -17,7 +20,7 @@ import java.nio.file.attribute.PosixFilePermission.OWNER_WRITE
 import java.util.Properties
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
-import kotlin.io.path.reader
+import kotlin.io.path.readBytes
 import kotlin.io.path.writer
 
 /**
@@ -31,7 +34,7 @@ class FileAssistantSettingsStore(
 ) : AssistantSettingsStore {
     override fun load(): AssistantSettings {
         if (!file.exists()) return AssistantSettings.NONE
-        val properties = Properties().apply { file.reader(Charsets.UTF_8).use(::load) }
+        val properties = readable() ?: return AssistantSettings.NONE
         val provider =
             AssistantProvider.entries.firstOrNull { it.name == properties.getProperty(PROVIDER) }
                 ?: return AssistantSettings.NONE
@@ -42,6 +45,18 @@ class FileAssistantSettingsStore(
             apiKey = properties.getProperty(API_KEY, ""),
         )
     }
+
+    /** The file's properties, or null if it is damaged: the assistant is optional, and the application is not. */
+    private fun readable(): Properties? =
+        try {
+            Properties().apply { load(StringReader(decoder().decode(ByteBuffer.wrap(file.readBytes())).toString())) }
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: CharacterCodingException) {
+            null
+        }
+
+    private fun decoder() = Charsets.UTF_8.newDecoder()
 
     override fun save(settings: AssistantSettings) {
         val folder = file.toAbsolutePath().parent.createDirectories()

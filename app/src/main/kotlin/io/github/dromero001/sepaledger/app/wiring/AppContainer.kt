@@ -23,6 +23,8 @@ import io.github.dromero001.sepaledger.application.OpenAccountUseCase
 import io.github.dromero001.sepaledger.application.ReconcileBankStatementQuery
 import io.github.dromero001.sepaledger.application.RejectTransferUseCase
 import io.github.dromero001.sepaledger.application.SettleTransferUseCase
+import io.github.dromero001.sepaledger.application.SettlementEvidence
+import io.github.dromero001.sepaledger.application.StatementReconciler
 import io.github.dromero001.sepaledger.application.SubmitTransferUseCase
 import io.github.dromero001.sepaledger.application.SuggestTransferUseCase
 import io.github.dromero001.sepaledger.application.port.CurrentUser
@@ -48,6 +50,12 @@ class AppContainer private constructor(
     companion object {
         private const val ASSISTANT_SETTINGS = "assistant.properties"
 
+        /**
+         * The system clock in the user's time zone. Instants do not depend on it, but *today* does: in UTC, a transfer
+         * made in Madrid after midnight would ask for execution yesterday, which banks refuse.
+         */
+        fun systemClock(): Clock = Clock.systemDefaultZone()
+
         /** The database file in the user's application data folder. */
         val defaultDatabase: Path get() = appDataFolder().resolve("sepa-ledger.db")
 
@@ -55,9 +63,10 @@ class AppContainer private constructor(
          * Opens the ledger in [database]. The audit log records [currentUser] as the one who runs the commands: the
          * operating system's user in the window, or that user through an MCP client.
          */
+        @Suppress("LongMethod") // A list, not logic: one entry per use case.
         fun open(
             database: Path = defaultDatabase,
-            clock: Clock = Clock.systemUTC(),
+            clock: Clock = systemClock(),
             currentUser: CurrentUser = OsCurrentUser(),
         ): AppContainer {
             val db = SqlitePersistence.open(database)
@@ -72,7 +81,15 @@ class AppContainer private constructor(
             val submitTransfer = SubmitTransferUseCase(db.transfers, db.ledger, ids, clock, commands)
             val exportBatch = exportBatch(db, ids, clock, commands)
             val settleTransfer =
-                SettleTransferUseCase(db.transfers, db.ledger, db.bankStatements, db.settlements, ids, clock, commands)
+                SettleTransferUseCase(
+                    db.transfers,
+                    db.ledger,
+                    statements.evidence,
+                    db.settlements,
+                    ids,
+                    clock,
+                    commands,
+                )
             val rejectTransfer = RejectTransferUseCase(db.transfers, db.ledger, ids, clock, commands)
             val demoUseCases =
                 DemoDataLoader.UseCases(
@@ -91,8 +108,7 @@ class AppContainer private constructor(
                     createTransfer = createTransfer,
                     submitTransfer = submitTransfer,
                     exportBatch = exportBatch,
-                    deliverPaymentFile =
-                        DeliverPaymentFileUseCase(db.paymentMessages, AtomicPaymentFileWriter(), clock, commands),
+                    deliverPaymentFile = deliverPaymentFile(db, clock, commands),
                     settleTransfer = settleTransfer,
                     rejectTransfer = rejectTransfer,
                     exportAuditLog = ExportAuditLogUseCase(db.auditLog, FileReportWriter(), commands),
@@ -116,6 +132,12 @@ class AppContainer private constructor(
                 )
             return AppContainer(services)
         }
+
+        private fun deliverPaymentFile(
+            db: SqlitePersistence,
+            clock: Clock,
+            commands: CommandExecutor,
+        ) = DeliverPaymentFileUseCase(db.paymentMessages, db.transfers, AtomicPaymentFileWriter(), clock, commands)
 
         private fun exportBatch(
             db: SqlitePersistence,
@@ -159,14 +181,16 @@ private class BankStatementServices(
     commands: CommandExecutor,
 ) {
     private val reader = Camt053Reader(Camt053Schema.load())
+    private val reconciler =
+        StatementReconciler(db.counterparties, db.transfers, db.settlements, db.paymentMessages, clock)
+    val evidence =
+        SettlementEvidence(db.transactions, db.transfers, db.accounts, db.bankStatements, reader, reconciler)
     val import =
         ImportBankStatementUseCase(
             reader,
             db.accounts,
-            db.counterparties,
-            db.transfers,
             db.bankStatements,
-            db.settlements,
+            reconciler,
             clock,
             commands,
         )
@@ -176,9 +200,7 @@ private class BankStatementServices(
             db.transactions,
             reader,
             db.accounts,
-            db.counterparties,
-            db.transfers,
             db.bankStatements,
-            db.settlements,
+            reconciler,
         )
 }

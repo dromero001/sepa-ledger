@@ -82,6 +82,9 @@ interface PaymentMessageRepository {
     /** Every message, in the order they were exported. */
     fun findAll(): List<PaymentMessage>
 
+    /** When each message was exported, without reading the documents. */
+    fun findExportTimes(): Map<MessageId, Instant>
+
     fun recordDelivery(
         messageId: MessageId,
         destination: String,
@@ -112,10 +115,15 @@ interface SettlementRepository {
         transferId: TransferId,
         accountId: AccountId,
         entry: BankEntryReference,
+        /** The bank's own reference for the entry, which other statements repeat. */
+        bankReference: String? = null,
     )
 
     /** Every transfer settled from a bank entry, with that entry. */
     fun findAll(): Map<TransferId, BankEntryReference>
+
+    /** The bank's own reference for the entry of each settlement that has one. */
+    fun findBankReferences(): Map<TransferId, String>
 
     /** The transfer settled from [entry] of a statement of [accountId], if any. */
     fun transferSettledFrom(

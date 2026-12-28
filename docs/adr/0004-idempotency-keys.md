@@ -27,3 +27,10 @@ and receiving the answer. Creating two transfers means paying twice.
   net rather than a normal path.
 - Only creation needs a key: the other commands act on an existing transfer and are protected by the state machine
   (submitting twice is an illegal transition, so funds are never reserved twice).
+
+## Note of 2026-12-28: a request without a date
+
+An MCP client may leave the execution date out, which means today. The date used to be filled in before the use case,
+so the same request repeated after midnight was a different one, and was refused; a client would then try a new key and
+create the transfer twice. The command now carries the missing date as missing: the first request takes today's, and a
+repetition means the date the first one took.

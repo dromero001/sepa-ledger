@@ -52,6 +52,14 @@ class SqlitePaymentMessageRepository internal constructor(
             mapper = ::toMessage,
         )
 
+    override fun findExportTimes(): Map<MessageId, Instant> =
+        transactions
+            .connection()
+            .query("SELECT message_id, created_at FROM payment_message") { row ->
+                MessageId.parse(row.getString("message_id")).orCorrupt("message_id") to
+                    Instant.parse(row.getString("created_at"))
+            }.toMap()
+
     override fun recordDelivery(
         messageId: MessageId,
         destination: String,

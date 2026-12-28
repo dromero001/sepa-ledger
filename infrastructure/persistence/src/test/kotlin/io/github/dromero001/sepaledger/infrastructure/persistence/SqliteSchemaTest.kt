@@ -164,7 +164,7 @@ class SqliteSchemaTest {
         refused(
             "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
                 "VALUES ('t1', 'a1', 'S1', 2)",
-        ) shouldContain "UNIQUE"
+        ) shouldContain "already exists"
         sql(
             """
             INSERT INTO transfer (id, idempotency_key, debtor_account_id, counterparty_id, amount_minor, currency,
@@ -176,5 +176,37 @@ class SqliteSchemaTest {
             "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
                 "VALUES ('t2', 'a1', 'NOT-IMPORTED', 1)",
         ) shouldContain "FOREIGN KEY"
+    }
+
+    @Test
+    fun `refuses to replace a row, which would delete the old one without its trigger noticing`() {
+        sql(
+            "INSERT INTO audit_record (occurred_at, user_name, command, details, result, message) " +
+                "VALUES ('2026-12-19T10:00:00Z', 'ana', 'OpenAccount', 'd', 'SUCCEEDED', 'm')",
+            "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
+                "VALUES ('t1', 'a1', 'S1', 1)",
+        )
+        val transfer =
+            "INSERT OR REPLACE INTO transfer (id, idempotency_key, debtor_account_id, counterparty_id, amount_minor, " +
+                "currency, end_to_end_id, requested_execution_date, created_at, status) VALUES "
+        val transferRest = "'a1', 'c1', 999900, 'EUR', 'E2E-1', '2026-12-21', '2026-12-19T10:00:00Z', 'DRAFT')"
+        listOf(
+            "INSERT OR REPLACE INTO audit_record (sequence, occurred_at, user_name, command, details, result, " +
+                "message) VALUES (1, '2026-12-19T10:00:00Z', 'eve', 'OpenAccount', 'd', 'SUCCEEDED', 'm')",
+            "INSERT OR REPLACE INTO journal_entry (id, booked_at, description) " +
+                "VALUES ('e1', '2026-12-19T10:00:00Z', 'Changed')",
+            "INSERT OR REPLACE INTO journal_entry (rowid, id, booked_at, description) " +
+                "VALUES (1, 'e9', '2026-12-19T10:00:00Z', 'Changed')",
+            transfer + "('t1', 'k1', " + transferRest,
+            transfer + "('t9', 'k1', " + transferRest,
+            "INSERT OR REPLACE INTO payment_message (message_id, debtor_account_id, created_at, " +
+                "number_of_transactions, control_sum_minor, currency, document) " +
+                "VALUES ('M1', 'a1', '2026-12-19T10:00:00Z', 1, 1, 'EUR', X'00')",
+            "INSERT OR REPLACE INTO bank_statement (account_id, statement_id, message_id, created_at, imported_at, " +
+                "file_name, number_of_entries, document) " +
+                "VALUES ('a1', 'S1', 'M', '2026-12-19T18:00:00Z', '2026-12-20T08:00:00Z', 'x.xml', 2, X'00')",
+            "INSERT OR REPLACE INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
+                "VALUES ('t1', 'a1', 'S1', 2)",
+        ).forEach { statement -> refused(statement) shouldContain "already exists" }
     }
 }

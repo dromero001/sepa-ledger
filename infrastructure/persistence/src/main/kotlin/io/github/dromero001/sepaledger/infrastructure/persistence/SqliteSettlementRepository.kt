@@ -14,15 +14,27 @@ class SqliteSettlementRepository internal constructor(
         transferId: TransferId,
         accountId: AccountId,
         entry: BankEntryReference,
+        bankReference: String?,
     ) {
         transactions.connection().update(
-            "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) VALUES (?, ?, ?, ?)",
+            "INSERT INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number, bank_reference) " +
+                "VALUES (?, ?, ?, ?, ?)",
             transferId.toString(),
             accountId.toString(),
             entry.statementId.value,
             entry.entryNumber,
+            bankReference,
         )
     }
+
+    override fun findBankReferences(): Map<TransferId, String> =
+        transactions
+            .connection()
+            .query(
+                "SELECT transfer_id, bank_reference FROM transfer_settlement WHERE bank_reference IS NOT NULL",
+            ) { row ->
+                TransferId(UUID.fromString(row.getString("transfer_id"))) to row.getString("bank_reference")
+            }.toMap()
 
     override fun findAll(): Map<TransferId, BankEntryReference> =
         transactions

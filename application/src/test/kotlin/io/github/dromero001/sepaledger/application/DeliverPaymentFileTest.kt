@@ -5,6 +5,7 @@ import io.github.dromero001.sepaledger.domain.money.eur
 import io.github.dromero001.sepaledger.domain.shouldFail
 import io.github.dromero001.sepaledger.domain.shouldSucceed
 import io.github.dromero001.sepaledger.domain.transfer.MessageId
+import io.github.dromero001.sepaledger.domain.transfer.RejectReason
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -85,5 +86,16 @@ class DeliverPaymentFileTest {
 
         app.deliverPaymentFile.execute(DeliverPaymentFile(unknown, destination)).shouldFail() shouldBe
             DeliverPaymentFileError.MessageNotFound(unknown)
+    }
+
+    @Test
+    fun `refuses to deliver a message with a rejected transfer, which the bank would pay all the same`() {
+        app.rejectTransfer
+            .execute(RejectTransfer(transfer.id, RejectReason.NOT_SPECIFIED_REASON_AGENT_GENERATED))
+            .shouldSucceed()
+
+        app.deliverPaymentFile.execute(DeliverPaymentFile(messageId, destination)).shouldFail() shouldBe
+            DeliverPaymentFileError.TransferRejected(messageId, transfer.id)
+        app.paymentFiles.files[destination].shouldBeNull()
     }
 }

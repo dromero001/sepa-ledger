@@ -55,17 +55,18 @@ class TestApplication(
             clock,
             commands,
         )
-    val deliverPaymentFile = DeliverPaymentFileUseCase(paymentMessages, paymentFiles, clock, commands)
-    val settleTransfer = SettleTransferUseCase(transfers, ledger, bankStatements, settlements, ids, clock, commands)
+    val deliverPaymentFile = DeliverPaymentFileUseCase(paymentMessages, transfers, paymentFiles, clock, commands)
+    private val reconciler = StatementReconciler(counterparties, transfers, settlements, paymentMessages, clock)
+    private val evidence =
+        SettlementEvidence(transactions, transfers, accounts, bankStatements, bankStatementReader, reconciler)
+    val settleTransfer = SettleTransferUseCase(transfers, ledger, evidence, settlements, ids, clock, commands)
     val rejectTransfer = RejectTransferUseCase(transfers, ledger, ids, clock, commands)
     val importBankStatement =
         ImportBankStatementUseCase(
             bankStatementReader,
             accounts,
-            counterparties,
-            transfers,
             bankStatements,
-            settlements,
+            reconciler,
             clock,
             commands,
         )
@@ -83,10 +84,8 @@ class TestApplication(
             transactions,
             bankStatementReader,
             accounts,
-            counterparties,
-            transfers,
             bankStatements,
-            settlements,
+            reconciler,
         )
     val exportAuditLog = ExportAuditLogUseCase(auditLog, reports, commands)
     val explainRejection =

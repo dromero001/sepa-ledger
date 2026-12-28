@@ -111,3 +111,8 @@ a draft that a person will see and need not submit.
 - Moving money through an agent would need more than a tool: a confirmation the person gives outside the client
   (MCP elicitation is not enough, since the client renders it), limits, and a second person for large amounts. Until
   then, the boundary is the desktop application.
+
+## Note of 2026-12-28: what is not audited
+
+Arguments that do not parse (a malformed IBAN, a number instead of text) never become a command, here or in the window's
+forms, so they leave no audit record. Every command is recorded, whether it succeeds, is refused or fails.

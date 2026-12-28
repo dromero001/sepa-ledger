@@ -61,6 +61,7 @@ class Camt053ReaderTest {
                     creditorAccount = "CH9300762011623852957",
                     creditorName = "Bergblick Uhren AG",
                     remittanceInformation = "Watch movements, order 31",
+                    servicerReference = "BANK-REF-1",
                 ),
             )
     }
@@ -104,6 +105,7 @@ class Camt053ReaderTest {
                 null,
                 null,
                 null,
+                servicerReference = "FEES-DEC",
             )
     }
 
@@ -237,5 +239,46 @@ class Camt053ReaderTest {
 
         refusal(document(statement(entries = batch))) shouldBe
             "Entry BANK-REF-1 books 3000.00 EUR, but its transactions add up to 2500.00 EUR"
+    }
+
+    @Test
+    fun `an entry books its own amount, whatever its only transaction says`() {
+        val entry = entry(amount = "300.00", details = transaction(amount = "100.00"))
+
+        read(document(statement(entries = entry)))
+            .shouldSucceed()
+            .entries
+            .single()
+            .amount shouldBe eur("300.00")
+    }
+
+    @Test
+    fun `reads that an entry is the reversal of another`() {
+        val reversal = entry().replace("</CdtDbtInd>", "</CdtDbtInd><RvslInd>true</RvslInd>")
+        val entries = read(document(statement(entries = reversal + entry()))).shouldSucceed().entries
+
+        entries.map { it.reversal } shouldBe listOf(true, false)
+    }
+
+    @Test
+    fun `refuses one page of a longer statement, which would leave entries out without a word`() {
+        fun page(
+            number: Int,
+            last: Boolean,
+        ) = document(
+            statement().replaceFirst(
+                "</Id>",
+                "</Id><StmtPgntn><PgNb>$number</PgNb><LastPgInd>$last</LastPgInd></StmtPgntn>",
+            ),
+        )
+
+        refusal(page(1, last = false)) shouldContain "page 1"
+        refusal(page(2, last = true)) shouldContain "page 2"
+        read(page(1, last = true)).shouldSucceed()
+    }
+
+    @Test
+    fun `refuses an encoding it does not know`() {
+        refusal(document(prolog = """<?xml version="1.0" encoding="FOO"?>""")) shouldContain "FOO"
     }
 }

@@ -8,4 +8,5 @@ data class AssistantUnavailable(
 ) : ExplainRejectionError,
     SuggestTransferError {
     override val message = cause.message
+    override val auditMessage = cause.auditMessage
 }

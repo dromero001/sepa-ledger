@@ -18,7 +18,10 @@ sealed interface ConfigureAssistantError : DomainError {
         val baseUrl: String,
     ) : ConfigureAssistantError {
         override val message =
-            "'$baseUrl' is not a base URL: write it with http:// or https://, like http://localhost:11434/v1"
+            "'${AssistantSettings.withoutCredentials(
+                baseUrl,
+            )}' is not a base URL: write it with http:// or https://, " +
+                "without a user, like http://localhost:11434/v1"
     }
 
     data object ModelRequired : ConfigureAssistantError {
@@ -63,7 +66,7 @@ class ConfigureAssistantUseCase(
                 null
             }
 
-            !webAddress.matches(settings.baseUrl) -> {
+            hostOf(settings.baseUrl) == null -> {
                 ConfigureAssistantError.InvalidBaseUrl(settings.baseUrl.trim())
             }
 
@@ -84,10 +87,11 @@ class ConfigureAssistantUseCase(
             }
         }
 
-    private fun plainHttpToAnotherComputer(baseUrl: String): Boolean {
-        val host = plainHttp.find(baseUrl)?.groupValues?.get(1) ?: return false
-        return host.lowercase() !in localHosts
-    }
+    private fun plainHttpToAnotherComputer(baseUrl: String): Boolean =
+        baseUrl.startsWith("http:", ignoreCase = true) && hostOf(baseUrl)?.lowercase() !in localHosts
+
+    /** The computer the requests go to, or null if it is not a plain web address: `a:b@host` goes to host, not a. */
+    private fun hostOf(baseUrl: String): String? = webAddress.matchEntire(baseUrl)?.groupValues?.get(1)
 
     private fun summary(settings: AssistantSettings): String =
         if (settings.isConfigured) {
@@ -98,8 +102,9 @@ class ConfigureAssistantUseCase(
         }
 
     private companion object {
-        val webAddress = Regex("""https?://[^\s/?#]+(/\S*)?""", RegexOption.IGNORE_CASE)
-        val plainHttp = Regex("""^http://(\[[^]]+]|[^:/]+)""", RegexOption.IGNORE_CASE)
+/** Scheme, host, port and path; there is no way to write a user and password. */
+        val webAddress =
+            Regex("""https?://(\[[^]]+]|[^\s:/?#@\\\[\]]+)(?::\d+)?(?:/\S*)?""", RegexOption.IGNORE_CASE)
         val localHosts = setOf("localhost", "127.0.0.1", "[::1]")
     }
 }

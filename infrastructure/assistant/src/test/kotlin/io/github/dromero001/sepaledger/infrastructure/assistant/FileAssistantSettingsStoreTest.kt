@@ -82,4 +82,14 @@ class FileAssistantSettingsStoreTest {
             .sorted() shouldBe
             listOf("apiKey=", """baseUrl=https\://api.anthropic.com""", "model=a-model", "provider=ANTHROPIC")
     }
+
+    @Test
+    fun `a damaged file means no assistant, never an application that cannot work`() {
+        val damaged = Files.createTempDirectory("sepa-ledger-settings").resolve("assistant.properties")
+        listOf("apiKey=\\u00ZZ".toByteArray(), byteArrayOf(-1, -2, -3)).forEach { content ->
+            Files.write(damaged, content)
+
+            FileAssistantSettingsStore(damaged).load() shouldBe AssistantSettings.NONE
+        }
+    }
 }

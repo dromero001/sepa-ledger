@@ -50,7 +50,7 @@ class CommandExecutor(
             }
         } catch (_: RefusedCommand) {
             val refused = checkNotNull(refusal)
-            transactions.inTransaction { record(command, AuditResult.REJECTED, refused.error.message) }
+            transactions.inTransaction { record(command, AuditResult.REJECTED, refused.error.auditMessage) }
             return refused
         } catch (exception: Exception) {
             try {

@@ -67,6 +67,10 @@ data class BankEntry(
     val creditorAccount: String?,
     val creditorName: String?,
     val remittanceInformation: String?,
+    /** The entry undoes an earlier one (`RvslInd`): it is never the execution of a transfer. */
+    val reversal: Boolean = false,
+    /** `AcctSvcrRef` alone: the same in every statement that repeats the entry, unlike a number within a statement. */
+    val servicerReference: String? = null,
 ) {
     init {
         require(!amount.isNegative) { "A bank entry's amount is never negative: $amount" }

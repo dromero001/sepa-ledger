@@ -5,6 +5,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-28
+
+The result of a review of the money, the files and the permissions. **Update if you use 1.2.0 or earlier: a rejected
+transfer could still be delivered to the bank.**
+
+### Fixed
+
+- **A payment file with a rejected transfer is no longer delivered.** After rejecting a transfer whose file had not been
+  delivered and paying it again, the first file could still be delivered, and the bank would pay both
+  ([ADR 7](docs/adr/0007-store-then-deliver-payment-files.md)). Rejecting a sent transfer warns about files the bank
+  already has.
+- *Today* is the day where the user is, not in UTC: a transfer made in Madrid just after midnight asked for execution
+  the day before, which banks refuse.
+- Reconciliation no longer proposes a reversal, an entry whose amount is not the transfer's, an entry booked before the
+  payment file was exported, or a booking that already settled a twin transfer in another statement
+  ([ADR 13](docs/adr/0013-camt053-import-and-reconciliation.md)). `SettleTransfer` checks the match itself.
+- One page of a longer bank statement is refused instead of being imported as if it were the whole.
+- An MCP client that repeats a request without a date after midnight gets the transfer it created, instead of an error
+  that invited it to create another. Repeating the key of a transfer that went on no longer calls it a draft.
+- The window and the MCP server can start together on a new ledger.
+- A damaged assistant settings file means no assistant; it stopped the new transfer form.
+- A bank statement in an unknown encoding is refused with the reason, instead of failing.
+
+### Security
+
+- The audit log keeps the kind of a provider's error, never its words, which can repeat the invoice or the key.
+- The provider's address cannot hold a user and a password, which let another computer pass for `localhost`.
+- The database refuses `INSERT OR REPLACE` over its append-only tables (migration V4).
+- On Linux and macOS the ledger's folder and file are created for their owner alone.
+- The CSV of the audit log is safe also where spreadsheets split on semicolons.
+- The workflows pin their actions by commit and Gradle by its checksum, and the release attaches `SHA256SUMS`.
+
 ## [1.2.0] - 2026-12-20
 
 Phase 4: an MCP server, a second driving adapter beside the window ([ADR 12](docs/adr/0012-mcp-server-driving-adapter.md)).

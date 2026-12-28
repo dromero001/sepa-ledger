@@ -134,7 +134,7 @@ el [glosario](docs/GLOSSARY.md).
 ./gradlew packageDistributionForCurrentOS  # instalador del sistema actual (msi, dmg o deb)
 ```
 
-`check` ejecuta 586 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite
+`check` ejecuta 606 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite
 (también con dos procesos escribiendo a la vez en el mismo fichero), de validación contra los XSD (pain.001 y camt.053), de los adaptadores de
 modelos contra un servidor HTTP local de pega (sin red ni clave), del servidor MCP (sus herramientas y el protocolo por
 la entrada y salida estándar), de *view models*, de interfaz con Compose (sin pantalla) y de arquitectura. La cobertura

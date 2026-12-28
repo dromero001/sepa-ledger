@@ -71,7 +71,9 @@ class BankStatementQueriesTest {
         val entry = BankEntryReference(first.statement.statementId, 1)
         val settled = app.settleTransfer.execute(SettleTransfer(sent.id, entry)).shouldSucceed()
 
-        val second = imported("STMT-2")
+        // Another booking: the bank gives it another reference of its own.
+        val again = bankEntry(sent, creditor).copy(servicerReference = "BANK-2")
+        val second = imported("STMT-2", entries = listOf(again))
 
         second.proposals shouldBe
             listOf(

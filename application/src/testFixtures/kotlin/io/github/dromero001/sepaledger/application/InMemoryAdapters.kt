@@ -203,6 +203,8 @@ class InMemoryPaymentMessageRepository : PaymentMessageRepository {
 
     override fun findAll(): List<PaymentMessage> = messages.values.toList()
 
+    override fun findExportTimes(): Map<MessageId, Instant> = messages.mapValues { it.value.createdAt }
+
     override fun recordDelivery(
         messageId: MessageId,
         destination: String,
@@ -232,16 +234,21 @@ class InMemoryBankStatementRepository : BankStatementRepository {
 
 class InMemorySettlementRepository : SettlementRepository {
     private val byTransfer = linkedMapOf<TransferId, Pair<AccountId, BankEntryReference>>()
+    private val bankReferences = linkedMapOf<TransferId, String>()
 
     override fun add(
         transferId: TransferId,
         accountId: AccountId,
         entry: BankEntryReference,
+        bankReference: String?,
     ) {
         check(transferId !in byTransfer) { "Transfer $transferId was already settled from a bank entry" }
         check(transferSettledFrom(accountId, entry) == null) { "Bank entry $entry already settled a transfer" }
         byTransfer[transferId] = accountId to entry
+        bankReference?.let { bankReferences[transferId] = it }
     }
+
+    override fun findBankReferences(): Map<TransferId, String> = bankReferences.toMap()
 
     override fun findAll(): Map<TransferId, BankEntryReference> = byTransfer.mapValues { it.value.second }
 

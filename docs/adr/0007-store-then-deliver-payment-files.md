@@ -34,3 +34,10 @@ The transactional outbox pattern, applied to files:
 - A message whose delivery failed stays in the table, undelivered, ready to be delivered again; the UI can list them.
 - The exported documents double as an archive of exactly what was sent to the bank.
 - Delivery is a separate step for the user interface: export, then choose where to save the file.
+
+## Note of 2026-12-28: a message with a rejected transfer is not delivered
+
+Storing the message did leave a sequence that paid twice, found by a review: export, fail to deliver, reject the
+transfer (its funds return to the account), pay it again in a new message, and then deliver the first one from *Payment
+files*. The bank would receive two messages with different ids. Delivery is now refused when any transfer of the message
+is rejected. The application cannot take back a file the bank already has, so rejecting a sent transfer says it.

@@ -116,6 +116,12 @@ class ReconciliationTest {
         entries: List<BankEntry>,
         transfers: List<Transfer>,
         settledFrom: Map<TransferId, BankEntryReference> = emptyMap(),
+    ): List<ReconciliationProposal> = reconcile(entries, transfers, TransferHistory(settledFrom = settledFrom))
+
+    private fun reconcile(
+        entries: List<BankEntry>,
+        transfers: List<Transfer>,
+        history: TransferHistory,
     ): List<ReconciliationProposal> {
         val statement =
             BankStatement(
@@ -125,7 +131,7 @@ class ReconciliationTest {
                 accountIban = account.iban,
                 entries = entries,
             )
-        return Reconciliation.reconcile(statement, account, transfers, listOf(creditor), settledFrom)
+        return Reconciliation.reconcile(statement, account, transfers, listOf(creditor), history)
     }
 
     @Test
@@ -379,4 +385,28 @@ class ReconciliationTest {
                 proposed.map { it.id }.distinct() shouldBe proposed.map { it.id }
             }
         }
+
+    @Test
+    fun `a reversal is never the execution of a transfer, whichever way it goes`() {
+        val sent = transfer()
+        listOf(EntryDirection.DEBIT, EntryDirection.CREDIT).forEach { direction ->
+            val reversal = entry(direction = direction).copy(reversal = true)
+
+            reconcile(listOf(reversal), listOf(sent)) shouldBe
+                listOf(Unmatched(reversal, UnmatchedReason.REVERSAL))
+        }
+    }
+
+    @Test
+    fun `twins the bank booked in one batch keep their own entries when a later statement repeats the batch`() {
+        val settled = transfer().settle().shouldSucceed()
+        val twin = transfer()
+        val entry = entry().copy(servicerReference = "BATCH-7")
+        val daily = BankEntryReference(BankStatementId.parse("DAILY").shouldSucceed(), 1)
+        val history =
+            TransferHistory(settledFrom = mapOf(settled.id to daily), bankReferences = mapOf(settled.id to "BATCH-7"))
+
+        reconcile(listOf(entry, entry), listOf(settled, twin), history) shouldBe
+            listOf(AlreadySettled(entry, settled), Match(entry, twin))
+    }
 }

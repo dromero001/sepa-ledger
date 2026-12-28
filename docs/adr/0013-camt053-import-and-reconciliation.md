@@ -126,3 +126,21 @@ The reconciliation rules above were accepted by the owner on 2026-12-20 as writt
 by hand reads *already settled* for an agreeing entry when no agreeing sent transfer is left. At the same review the
 owner asked that settling ask for confirmation, on this screen and on the transfers screen, with Cancel as the
 default; it does.
+
+## Note of 2026-12-28: when an entry is not evidence
+
+A review found entries proposed as a match that a person could have settled by trust. Now:
+
+- A **reversal** (`RvslInd`) is never matched: it is left to a person, with its own reason.
+- An entry books **its own amount**. It used to take the amount of its only transaction, so 300.00 with a transaction of
+  100.00 agreed with a transfer of 100.00 and the rest went unseen; it is now a mismatch.
+- An entry booked **before the payment file was exported** cannot be its execution: the same invoice may have been paid
+  by hand at the bank. It is a mismatch.
+- The **same booking in another statement** (a daily and a monthly one) is recognised by the bank's own reference,
+  `AcctSvcrRef`, kept with the settlement since migration V4. It reads *already settled*, and is no longer proposed for a
+  twin transfer that the bank never paid. A booking with another reference is still a mismatch: the bank may have paid
+  twice. Settlements made before V4 have no reference and behave as before.
+- `SettleTransfer` **checks the match itself**: the bank entry it names must be proposed for that transfer at that
+  moment. Before, only the screen guaranteed it.
+- **One page of a longer statement** (`StmtPgntn`, `MsgPgntn`) is refused: the pages share the statement's id, so the
+  first one was imported without a warning and the others were refused as repeated.

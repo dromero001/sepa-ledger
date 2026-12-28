@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
@@ -116,5 +117,10 @@ class AppContainerTest {
                 .shouldSucceed()
         (again.proposals.single() as ReconciliationProposal.AlreadySettled).transfer.id shouldBe sent.id
         services.listBankStatements.execute().map { it.statement } shouldBe listOf(imported.statement)
+    }
+
+    @Test
+    fun `today is the user's day, not the day in UTC`() {
+        AppContainer.systemClock().zone shouldBe ZoneId.systemDefault()
     }
 }

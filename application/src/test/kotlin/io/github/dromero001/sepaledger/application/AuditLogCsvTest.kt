@@ -60,4 +60,23 @@ class AuditLogCsvTest {
         const val LF = "\n"
         const val TAB = "\t"
     }
+
+    @Test
+    fun `text that a spreadsheet splitting on semicolons would run as a formula is neutralised too`() {
+        val record =
+            AuditRecord(
+                Instant.parse("2026-12-19T09:00:00Z"),
+                "ana via MCP client a;=HYPERLINK(1)",
+                "ImportBankStatement",
+                "x; +1;y;-2",
+                AuditResult.SUCCEEDED,
+                "done; see note",
+            )
+
+        val line = AuditLogCsv.render(listOf(record)).lines()[1]
+
+        line shouldBe
+            "2026-12-19T09:00:00Z,ana via MCP client a;'=HYPERLINK(1),ImportBankStatement,SUCCEEDED," +
+            "done; see note,x; '+1;y;'-2"
+    }
 }

@@ -72,6 +72,13 @@ sealed interface Difference {
         override val description = "Booked on $booked, before the requested execution date $requested"
     }
 
+    data class BookedBeforeSent(
+        val booked: LocalDate,
+        val sent: LocalDate,
+    ) : Difference {
+        override val description = "Booked on $booked, before its payment file was exported on $sent"
+    }
+
     data class NotSent(
         val status: TransferStatus,
     ) : Difference {
@@ -100,21 +107,33 @@ enum class UnmatchedReason(
     val description: String,
 ) {
     NOT_BOOKED("Not booked yet"),
+    REVERSAL("A reversal: the bank undid an earlier entry, so a person must look"),
     CREDIT("Money in: only the transfers we send are reconciled"),
     NO_END_TO_END_ID("No end-to-end id to match"),
     NO_TRANSFER("No transfer of this account has this end-to-end id"),
     ALREADY_MATCHED("Its transfer is already matched by another entry of this statement"),
 }
 
+/** What the ledger remembers of our transfers beyond the transfers themselves. */
+data class TransferHistory(
+    /** The bank entry each settled transfer was settled from, when it was settled from one. */
+    val settledFrom: Map<TransferId, BankEntryReference> = emptyMap(),
+    /** The bank's own reference for that entry, when it gave one. */
+    val bankReferences: Map<TransferId, String> = emptyMap(),
+    /** The day each transfer's payment file was exported: the bank cannot have executed it earlier. */
+    val sentOn: Map<TransferId, LocalDate> = emptyMap(),
+)
+
 /** Matches the entries of a bank statement against our transfers. */
 object Reconciliation {
     /**
      * One proposal for each entry of [statement], in its order, against the [transfers] of [account], the account
-     * the statement reports on. [settledFrom] says which bank entry each settled transfer was settled from, when it
-     * was settled from one.
+     * the statement reports on. [history] says, among other things, which bank entry each settled transfer was
+     * settled from, when it was settled from one.
      *
      * A transfer is matched by at most one entry, in three rounds, so that the result does not depend on the order of
-     * the entries: first each entry gets back the transfer that was settled from it (*already settled*); then, in the
+     * the entries: first each entry gets back the transfer that was settled from it, or from the same booking
+     * (the same bank reference) in another statement (*already settled*); then, in the
      * statement's order, an entry takes the oldest sent transfer that agrees in every respect (*match*), or else the
      * oldest that was settled by hand and agrees (*already settled*). A transfer settled from another entry is never
      * taken again: booking it a second time is a mismatch, as the bank may have paid twice. Last, every entry left
@@ -126,12 +145,13 @@ object Reconciliation {
         account: OwnAccount,
         transfers: List<Transfer>,
         counterparties: List<Counterparty>,
-        settledFrom: Map<TransferId, BankEntryReference> = emptyMap(),
+        history: TransferHistory = TransferHistory(),
     ): List<ReconciliationProposal> {
         require(statement.accountIban == account.iban) { "Statement ${statement.id} is not of account ${account.iban}" }
         val ours = transfers.filter { it.details.debtorAccountId == account.id }.sortedBy { it.createdAt }
-        val round = Round(statement, ours, counterparties.associate { it.id to it.iban }, settledFrom)
+        val round = Round(statement, ours, counterparties.associate { it.id to it.iban }, history)
         round.alreadySettledFromTheirEntries()
+        round.alreadySettledFromTheSameBooking()
         round.matches()
         return round.rest()
     }
@@ -140,8 +160,9 @@ object Reconciliation {
         private val statement: BankStatement,
         private val transfers: List<Transfer>,
         private val creditorIbans: Map<CounterpartyId, Iban>,
-        private val settledFrom: Map<TransferId, BankEntryReference>,
+        private val history: TransferHistory,
     ) {
+        private val settledFrom = history.settledFrom
         private val proposals = arrayOfNulls<ReconciliationProposal>(statement.entries.size)
         private val taken = mutableSetOf<TransferId>()
 
@@ -151,6 +172,7 @@ object Reconciliation {
             val endToEndId = entry.endToEndId
             val matchable =
                 entry.booked &&
+                    !entry.reversal &&
                     entry.direction == EntryDirection.DEBIT &&
                     endToEndId != null &&
                     endToEndId != EndToEndId.NOT_PROVIDED.value
@@ -177,6 +199,21 @@ object Reconciliation {
                 candidates(index)
                     ?.firstOrNull { settledFrom[it.id] == reference && it.status == TransferStatus.SETTLED }
                     ?.let { take(index, it, AlreadySettled(statement.entries[index], it)) }
+            }
+        }
+
+        /** The bank repeats an entry in every statement that covers its date, always with its own reference. */
+        fun alreadySettledFromTheSameBooking() {
+            statement.entries.indices.filter { proposals[it] == null }.forEach { index ->
+                val entry = statement.entries[index]
+                candidates(index)
+                    ?.firstOrNull {
+                        it.id !in taken &&
+                            entry.servicerReference != null &&
+                            history.bankReferences[it.id] == entry.servicerReference &&
+                            settledFrom[it.id]?.statementId != statement.id &&
+                            it.details.amount == entry.amount
+                    }?.let { take(index, it, AlreadySettled(entry, it)) }
             }
         }
 
@@ -212,6 +249,7 @@ object Reconciliation {
         private fun unmatchableReason(entry: BankEntry) =
             when {
                 !entry.booked -> UnmatchedReason.NOT_BOOKED
+                entry.reversal -> UnmatchedReason.REVERSAL
                 entry.direction == EntryDirection.CREDIT -> UnmatchedReason.CREDIT
                 else -> UnmatchedReason.NO_END_TO_END_ID
             }
@@ -232,16 +270,7 @@ object Reconciliation {
                 if (reported != null && creditorIban != null && compact(reported) != creditorIban.value) {
                     add(Difference.CreditorAccount(reported, creditorIban))
                 }
-                val booked = entry.bookingDate
-                when {
-                    booked == null -> {
-                        add(Difference.NoBookingDate)
-                    }
-
-                    booked < details.requestedExecutionDate -> {
-                        add(Difference.BookedBeforeExecutionDate(booked, details.requestedExecutionDate))
-                    }
-                }
+                addAll(dateDifferences(entry.bookingDate, transfer, history.sentOn[transfer.id]))
                 when (transfer.status) {
                     TransferStatus.DRAFT, TransferStatus.SUBMITTED -> {
                         add(Difference.NotSent(transfer.status))
@@ -262,7 +291,26 @@ object Reconciliation {
                     TransferStatus.SENT -> {}
                 }
             }
-
-        private fun compact(account: String) = account.filterNot(Char::isWhitespace).uppercase()
     }
 }
+
+private fun dateDifferences(
+    booked: LocalDate?,
+    transfer: Transfer,
+    sentOn: LocalDate?,
+): List<Difference> =
+    buildList {
+        val details = transfer.details
+        when {
+            booked == null -> {
+                add(Difference.NoBookingDate)
+            }
+
+            booked < details.requestedExecutionDate -> {
+                add(Difference.BookedBeforeExecutionDate(booked, details.requestedExecutionDate))
+            }
+        }
+        if (booked != null && sentOn != null && booked < sentOn) add(Difference.BookedBeforeSent(booked, sentOn))
+    }
+
+private fun compact(account: String) = account.filterNot(Char::isWhitespace).uppercase()

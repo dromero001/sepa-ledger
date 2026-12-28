@@ -11,10 +11,10 @@ import io.github.dromero001.sepaledger.domain.sepa.EndToEndId
 import io.github.dromero001.sepaledger.domain.sepa.RemittanceInformation
 import io.github.dromero001.sepaledger.domain.success
 import io.github.dromero001.sepaledger.domain.transfer.IdempotencyKey
+import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.time.LocalDate
 
 /**
  * The only tool that records anything: it creates a draft transfer through the same audited use case as the desktop
@@ -45,8 +45,7 @@ internal class DraftTransferTool(
                     amount = parsed("amount") { Money.parse(it, EUR) },
                     endToEndId = optionalParsed("end_to_end_id", EndToEndId::parse),
                     remittanceInformation = optionalParsed("remittance_information", RemittanceInformation::parse),
-                    requestedExecutionDate =
-                        optionalParsed("requested_execution_date", ::isoDate) ?: LocalDate.now(services.clock),
+                    requestedExecutionDate = optionalParsed("requested_execution_date", ::isoDate),
                 )
             draft(command)
         }
@@ -57,10 +56,13 @@ internal class DraftTransferTool(
         return success(
             buildJsonObject {
                 put("transfer", created.overview.toJson(withKey = true))
-                put("note", DRAFT_NOTE)
+                put("note", if (transfer.status == TransferStatus.DRAFT) DRAFT_NOTE else replayNote(transfer.status))
             },
         )
     }
+
+    private fun replayNote(status: TransferStatus) =
+        "This key had already created this transfer, which is now $status: nothing was created."
 
     private companion object {
         const val DRAFT_NOTE =

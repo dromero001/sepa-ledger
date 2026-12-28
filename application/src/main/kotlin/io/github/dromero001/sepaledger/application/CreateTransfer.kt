@@ -31,20 +31,21 @@ data class CreateTransfer(
     /** The payer's reference; when absent, the transfer carries NOTPROVIDED. */
     val endToEndId: EndToEndId?,
     val remittanceInformation: RemittanceInformation?,
-    val requestedExecutionDate: LocalDate,
+    /** When absent, today; a request repeated later still means the day it was first made. */
+    val requestedExecutionDate: LocalDate?,
     /** Whether the user filled in the form from an assistant's suggestion, which the audit log records. */
     val suggestedByAssistant: Boolean = false,
 ) {
-    val details: TransferDetails
-        get() =
-            TransferDetails(
-                debtorAccountId = debtorAccountId,
-                creditorId = creditorId,
-                amount = amount,
-                endToEndId = endToEndId ?: EndToEndId.NOT_PROVIDED,
-                remittanceInformation = remittanceInformation,
-                requestedExecutionDate = requestedExecutionDate,
-            )
+    /** What is asked for, to be executed on [date] if the command names none. */
+    fun detailsOn(date: LocalDate): TransferDetails =
+        TransferDetails(
+            debtorAccountId = debtorAccountId,
+            creditorId = creditorId,
+            amount = amount,
+            endToEndId = endToEndId ?: EndToEndId.NOT_PROVIDED,
+            remittanceInformation = remittanceInformation,
+            requestedExecutionDate = requestedExecutionDate ?: date,
+        )
 }
 
 sealed interface CreateTransferError : DomainError {
@@ -106,9 +107,17 @@ class CreateTransferUseCase(
             .execute(command, describe = { summary(it, command.suggestedByAssistant) }) {
                 val existing = transfers.findByIdempotencyKey(command.idempotencyKey)
                 when {
-                    existing == null -> create(command)
-                    existing.details == command.details -> success(Created(existing, replayed = true))
-                    else -> failure(CreateTransferError.IdempotencyKeyReused(command.idempotencyKey))
+                    existing == null -> {
+                        create(command)
+                    }
+
+                    existing.details == command.detailsOn(existing.details.requestedExecutionDate) -> {
+                        success(Created(existing, replayed = true))
+                    }
+
+                    else -> {
+                        failure(CreateTransferError.IdempotencyKeyReused(command.idempotencyKey))
+                    }
                 }
             }.map { it.transfer }
 
@@ -132,7 +141,7 @@ class CreateTransferUseCase(
             .draft(
                 id = TransferId(ids.newId()),
                 idempotencyKey = command.idempotencyKey,
-                details = command.details,
+                details = command.detailsOn(LocalDate.now(clock)),
                 createdAt = clock.instant(),
                 today = LocalDate.now(clock),
             ).mapError(CreateTransferError::InvalidTransfer)

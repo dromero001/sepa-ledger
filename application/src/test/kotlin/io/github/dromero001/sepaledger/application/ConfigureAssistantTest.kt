@@ -80,4 +80,23 @@ class ConfigureAssistantTest {
             .execute(ConfigureAssistant(ollama.copy(baseUrl = "http://127.0.0.1:1234/v1", apiKey = "local")))
             .shouldSucceed()
     }
+
+    @Test
+    fun `an address cannot pass for this computer, nor hold credentials`() {
+        listOf(
+            "http://localhost:x@evil.example/v1",
+            "https://user:secret@api.example.com/v1",
+            "https://secret@example.com",
+        ).forEach { address ->
+            val settings = AssistantSettings(OPENAI_COMPATIBLE, address, "model", "sk-KEY")
+
+            app.configureAssistant.execute(ConfigureAssistant(settings)).shouldFail()
+
+            app.auditLog
+                .findAll()
+                .last()
+                .toString() shouldNotContain "secret"
+        }
+        app.assistantSettings.load().isConfigured shouldBe false
+    }
 }

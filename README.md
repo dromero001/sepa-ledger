@@ -278,20 +278,20 @@ self-checks each packaged application and attaches the installers to the release
 
 ## Quality
 
-- **586 tests**, test-first, one behaviour at a time:
-  - `domain` (142): unit and property-based tests (kotest-property) for money arithmetic, IBAN check digits (any
+- **606 tests**, test-first, one behaviour at a time:
+  - `domain` (144): unit and property-based tests (kotest-property) for money arithmetic, IBAN check digits (any
     single mistyped digit or swap of adjacent characters is caught), the ledger invariant and the reconciliation of
     bank statements;
-  - `application` (156): use-case and query tests on in-memory adapters and a fake language model, including a property-based test that runs
+  - `application` (164): use-case and query tests on in-memory adapters and a fake language model, including a property-based test that runs
     random sequences of commands and checks that the ledger always balances, no account is overdrawn and idempotency
     keys are never used twice;
-  - `infrastructure` (100): the same repository contract on a temporary SQLite file, the schema's own defences through
+  - `infrastructure` (108): the same repository contract on a temporary SQLite file, the schema's own defences through
     raw SQL, two openers of one file writing at once (as the window and the MCP server do), the use cases end to end on SQLite, the file writer, pain.001 documents against the official XSD,
     including random batches, camt.053 statements read and refused (schema, DOCTYPE, batches, amounts), and the language model adapters against a local stub HTTP server (request shape,
     headers, timeouts, refused keys, rate limits, malformed answers), so no network or API key is needed;
-  - `mcp-server` (55): every tool on the in-memory application (arguments, typed errors, idempotent drafts, the audit
+  - `mcp-server` (56): every tool on the in-memory application (arguments, typed errors, idempotent drafts, the audit
     actor) and the protocol itself over pipes, with a small JSON-RPC client that does not use the SDK;
-  - `app` (116): view models, the wiring on a real SQLite file with a real pain.001 export, the real program started
+  - `app` (117): view models, the wiring on a real SQLite file with a real pain.001 export, the real program started
     with `--mcp` and driven over stdio while the test writes to the same database, and Compose UI tests of the
     main flows (open an account, create and submit a transfer, export and deliver a batch, settle and reject, load the
     demo data, export the audit log, configure the assistant, explain a rejection, fill in a transfer from an

@@ -362,5 +362,10 @@ abstract class RepositoryContract {
             tx { settlements.add(TransferId(UUID(7, 1)), debtor.id, BankEntryReference(statement.statementId, 2)) }
         }
         tx { settlements.findAll() }.size shouldBe 1
+        tx { settlements.findBankReferences() } shouldBe emptyMap()
+        tx {
+            settlements.add(TransferId(UUID(7, 2)), debtor.id, BankEntryReference(statement.statementId, 2), "REF-2")
+        }
+        tx { settlements.findBankReferences() } shouldBe mapOf(TransferId(UUID(7, 2)) to "REF-2")
     }
 }

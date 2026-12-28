@@ -14,6 +14,7 @@ import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -160,5 +161,17 @@ class CreateTransferTest {
         fun `needs no address within the EEA`() {
             app.createTransfer.execute(createTransfer(debtor.id, creditor.id)).shouldSucceed()
         }
+    }
+
+    @Test
+    fun `a retry without a date, sent after midnight, still finds the transfer it created`() {
+        val command = createTransfer(debtor.id, creditor.id).copy(requestedExecutionDate = null)
+        app.clock.now = Instant.parse("2026-12-19T23:59:50Z")
+        val first = app.createTransfer.execute(command).shouldSucceed()
+        app.clock.now = Instant.parse("2026-12-20T00:00:10Z")
+
+        app.createTransfer.execute(command).shouldSucceed() shouldBe first
+
+        first.details.requestedExecutionDate shouldBe LocalDate.parse("2026-12-19")
     }
 }

@@ -34,3 +34,9 @@ movements make that impossible.
 - Corrections leave a trail: a rejected transfer has two entries that cancel out.
 - Computing a balance is a `SUM` over the account's postings. For a desktop ledger this is fast; a high-volume system
   would add periodic balance snapshots, themselves derived from the postings.
+
+## Note of 2026-12-28: rows cannot be replaced either
+
+A review showed that `INSERT OR REPLACE` rewrote audit records, journal headers and transfers: SQLite removes the row in
+the way without firing its delete trigger. Migration V4 adds a trigger before every insert into the append-only tables
+that refuses a row whose key, any unique key, already exists.

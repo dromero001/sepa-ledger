@@ -2,6 +2,7 @@ package io.github.dromero001.sepaledger.mcp
 
 import io.github.dromero001.sepaledger.application.CreateTransferError
 import io.github.dromero001.sepaledger.application.FixedCurrentUser
+import io.github.dromero001.sepaledger.application.SubmitTransfer
 import io.github.dromero001.sepaledger.application.TestApplication
 import io.github.dromero001.sepaledger.application.port.AuditResult
 import io.github.dromero001.sepaledger.domain.account.AccountId
@@ -145,5 +146,21 @@ class DraftTransferToolTest {
 
         app.callTool("create_draft_transfer", wrongDebtor).shouldFail() shouldBe
             CreateTransferError.DebtorAccountNotFound(unknown)
+    }
+
+    @Test
+    fun `a replayed key does not call a transfer that went on a draft`() {
+        app.callTool("create_draft_transfer", arguments()).shouldSucceed()
+        val id =
+            app.listTransfers
+                .execute()
+                .single()
+                .transfer.id
+        app.submitTransfer.execute(SubmitTransfer(id)).shouldSucceed()
+
+        val answer = app.callTool("create_draft_transfer", arguments()).shouldSucceed()
+
+        answer.getValue("note").jsonPrimitive.content shouldBe
+            "This key had already created this transfer, which is now SUBMITTED: nothing was created."
     }
 }

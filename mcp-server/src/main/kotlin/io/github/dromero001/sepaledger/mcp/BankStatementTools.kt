@@ -127,6 +127,7 @@ private fun BankEntry.toJson(): JsonObject =
         put("direction", direction.name)
         put("amount", amount.toJson())
         put("booked", booked)
+        if (reversal) put("reversal", true)
         bookingDate?.let { put("booking_date", it.toString()) }
         endToEndId?.let { put("end_to_end_id", it) }
         creditorAccount?.let { put("creditor_account", it) }

@@ -27,10 +27,15 @@ data class AssistantSettings(
     val isConfigured: Boolean get() = provider != AssistantProvider.NONE
 
     override fun toString(): String =
-        "AssistantSettings(provider=$provider, baseUrl=$baseUrl, model=$model, " +
+        "AssistantSettings(provider=$provider, baseUrl=${withoutCredentials(baseUrl)}, model=$model, " +
             "apiKey=${if (apiKey.isBlank()) "none" else "set"})"
 
     companion object {
+        private val credentials = Regex("//[^/]*@")
+
+        /** An address as it may be shown and recorded: whatever comes before an `@` could be a password. */
+        fun withoutCredentials(address: String): String = address.replace(credentials, "//***@")
+
         val NONE = AssistantSettings(AssistantProvider.NONE, baseUrl = "", model = "", apiKey = "")
     }
 }

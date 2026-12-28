@@ -58,6 +58,14 @@ data class BankEntryNotFound(
     override val message = "There is no $entry among the imported statements of the debtor's account"
 }
 
+/** A settlement names a bank entry that is not the execution of the transfer, as reconciliation sees it now. */
+data class BankEntryDoesNotMatch(
+    val entry: BankEntryReference,
+    val transferId: TransferId,
+) : SettleTransferError {
+    override val message = "The bank entry ($entry) does not agree with transfer $transferId"
+}
+
 /** A bank entry already settled a transfer; it cannot be the evidence of a second one. */
 data class BankEntryAlreadySettledATransfer(
     val entry: BankEntryReference,

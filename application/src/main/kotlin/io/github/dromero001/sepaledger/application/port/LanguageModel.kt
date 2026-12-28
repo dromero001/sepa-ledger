@@ -38,6 +38,7 @@ sealed interface ModelError : DomainError {
         val detail: String,
     ) : ModelError {
         override val message = "The assistant could not be reached: $detail"
+        override val auditMessage = "The assistant could not be reached"
     }
 
     data class TimedOut(
@@ -64,11 +65,15 @@ sealed interface ModelError : DomainError {
         val detail: String,
     ) : ModelError {
         override val message = "The provider answered with HTTP $status: $detail"
+
+        /** Without the provider's own words, which can repeat the request: the invoice, or even the key. */
+        override val auditMessage = "The provider answered with HTTP $status"
     }
 
     data class MalformedAnswer(
         val detail: String,
     ) : ModelError {
         override val message = "The assistant's answer could not be read: $detail"
+        override val auditMessage = "The assistant's answer could not be read"
     }
 }

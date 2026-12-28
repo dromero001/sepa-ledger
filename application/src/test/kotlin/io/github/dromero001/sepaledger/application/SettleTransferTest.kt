@@ -5,18 +5,24 @@ import io.github.dromero001.sepaledger.domain.ledger.LedgerAccount.Internal.EXTE
 import io.github.dromero001.sepaledger.domain.ledger.LedgerAccount.Internal.SEPA_CLEARING
 import io.github.dromero001.sepaledger.domain.money.EUR
 import io.github.dromero001.sepaledger.domain.money.eur
+import io.github.dromero001.sepaledger.domain.reconciliation.BankEntry
 import io.github.dromero001.sepaledger.domain.reconciliation.BankEntryReference
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatement
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
+import io.github.dromero001.sepaledger.domain.reconciliation.Difference
+import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal
 import io.github.dromero001.sepaledger.domain.shouldFail
 import io.github.dromero001.sepaledger.domain.shouldSucceed
 import io.github.dromero001.sepaledger.domain.transfer.Transfer
 import io.github.dromero001.sepaledger.domain.transfer.TransferError
 import io.github.dromero001.sepaledger.domain.transfer.TransferId
 import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 class SettleTransferTest {
@@ -59,6 +65,11 @@ class SettleTransferTest {
         id: String,
         transfer: Transfer,
         entries: Int = 1,
+    ) = givenStatement(id, List(entries) { bankEntry(transfer, creditor) })
+
+    private fun givenStatement(
+        id: String,
+        entries: List<BankEntry>,
     ): BankStatementId {
         val statementId = BankStatementId.parse(id).shouldSucceed()
         val document = "<Document>$id</Document>".toByteArray()
@@ -69,7 +80,7 @@ class SettleTransferTest {
                 messageId = "MSG-$id",
                 createdAt = Instant.parse("2026-12-21T18:00:00Z"),
                 accountIban = debtor.iban,
-                entries = List(entries) { bankEntry(transfer, creditor) },
+                entries = entries,
             ),
         )
         app.importBankStatement.execute(ImportBankStatement("$id.xml", document)).shouldSucceed()
@@ -116,5 +127,51 @@ class SettleTransferTest {
         app.settleTransfer.execute(SettleTransfer(second.id, entry)).shouldFail() shouldBe
             BankEntryAlreadySettledATransfer(entry, first.id)
         app.transfers.findById(second.id)?.status shouldBe TransferStatus.SENT
+    }
+
+    @Test
+    fun `refuses a bank entry that does not agree with the transfer`() {
+        val paid = app.givenSentTransfer(debtor, creditor, amount = eur("300.00"))
+        val other = app.givenSentTransfer(debtor, creditor, amount = eur("120.00"))
+        val entry = BankEntryReference(givenStatement("STMT-1", paid), 1)
+
+        app.settleTransfer.execute(SettleTransfer(other.id, entry)).shouldFail() shouldBe
+            BankEntryDoesNotMatch(entry, other.id)
+        app.transfers.findById(other.id)?.status shouldBe TransferStatus.SENT
+        app.settlements.findAll() shouldBe emptyMap()
+    }
+
+    @Test
+    fun `an entry the bank repeats in another statement is not proposed for a twin transfer it never paid`() {
+        val first = app.givenSentTransfer(debtor, creditor)
+        app.givenSentTransfer(debtor, creditor)
+        val daily = BankEntryReference(givenStatement("DAILY", first), 1)
+        app.settleTransfer.execute(SettleTransfer(first.id, daily)).shouldSucceed()
+
+        val monthly = app.reconcileBankStatement.execute(debtor.id, givenStatement("MONTHLY", first)).shouldSucceed()
+
+        monthly.proposals
+            .single()
+            .shouldBeInstanceOf<ReconciliationProposal.AlreadySettled>()
+            .transfer.id shouldBe first.id
+    }
+
+    @Test
+    fun `an entry booked before the payment file was exported is no evidence that the bank executed it`() {
+        val submitted = app.givenSubmittedTransfer(debtor, creditor)
+        app.clock.now = Instant.parse("2026-12-23T09:00:00Z")
+        app.exportBatch.execute(ExportPain001Batch(listOf(submitted.id))).shouldSucceed()
+        val sent = checkNotNull(app.transfers.findById(submitted.id))
+        val early = bankEntry(sent, creditor, bookingDate = LocalDate.parse("2026-12-22"))
+
+        val proposal =
+            app.reconcileBankStatement
+                .execute(debtor.id, givenStatement("STMT-1", listOf(early)))
+                .shouldSucceed()
+                .proposals
+                .single()
+
+        proposal.shouldBeInstanceOf<ReconciliationProposal.Mismatch>().differences shouldContain
+            Difference.BookedBeforeSent(LocalDate.parse("2026-12-22"), LocalDate.parse("2026-12-23"))
     }
 }

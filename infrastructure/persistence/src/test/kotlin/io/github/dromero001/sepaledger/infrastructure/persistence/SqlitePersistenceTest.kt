@@ -17,12 +17,17 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import java.sql.DriverManager
 import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.thread
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 
@@ -109,5 +114,28 @@ class SqlitePersistenceTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `the first start of two programs at once opens the same new ledger in both`() {
+        repeat(10) { round ->
+            val file = directory.resolve("new-$round").resolve("ledger.db")
+            val problems = ConcurrentLinkedQueue<Throwable>()
+            List(4) {
+                thread { runCatching { SqlitePersistence.open(file) }.onFailure(problems::add) }
+            }.forEach { it.join() }
+
+            problems.toList() shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `only its owner can read the ledger, where the file system knows owners`() {
+        val file = directory.resolve("private").resolve("ledger.db")
+        SqlitePersistence.open(file)
+        assumeTrue("posix" in FileSystems.getDefault().supportedFileAttributeViews())
+
+        PosixFilePermissions.toString(Files.getPosixFilePermissions(file)) shouldBe "rw-------"
+        PosixFilePermissions.toString(Files.getPosixFilePermissions(file.parent)) shouldBe "rwx------"
     }
 }

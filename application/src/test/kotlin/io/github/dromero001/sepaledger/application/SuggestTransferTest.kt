@@ -186,4 +186,16 @@ class SuggestTransferTest {
         record.details shouldNotContain "Northwind"
         record.message shouldBe "The assistant suggested a transfer of 1250.50 EUR to Northwind Traders"
     }
+
+    @Test
+    fun `the audit log never keeps what the provider wrote in an error, which can echo the invoice or the key`() {
+        app.languageModel.fields = failure(ModelError.ProviderFailed(400, "bad request: Bearer sk-KEY Factura de Ana"))
+
+        val shown = app.suggestTransfer.execute(SuggestTransfer("Factura de Ana")).shouldFail()
+
+        shown.message shouldContain "sk-KEY"
+        val record = app.auditLog.findAll().last()
+        record.message shouldBe "The provider answered with HTTP 400"
+        record.toString() shouldNotContain "Ana"
+    }
 }

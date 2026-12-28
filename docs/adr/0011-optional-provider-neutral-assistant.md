@@ -80,3 +80,10 @@ https, or over plain http to this computer.
   HTTP server (`com.sun.net.httpserver`) that checks the request shape and headers and plays timeouts and errors.
 - New rules in the architecture tests: the assistant adapter depends only on the application and the domain, uses
   only the JDK and `kotlinx.serialization`, and its model classes implement `LanguageModel`.
+
+## Note of 2026-12-28: what a provider answers is not audited
+
+A provider's error can repeat the request, with the text of the invoice or even the key, and the audit log is for ever.
+The person still sees the provider's words, cut to 200 characters; the audit log keeps the kind of failure and the HTTP
+status. The address of the provider can no longer hold a user and a password: `http://localhost:x@elsewhere` passed for
+this computer, and the key would have travelled unencrypted.

@@ -290,6 +290,15 @@ private fun PaymentFiles(
 }
 
 @Composable
+private fun SentAlreadyWarning() =
+    Text(
+        "Reject it only if the bank did. Its payment file is not delivered from here any more, but a file the bank " +
+            "already has can still be paid.",
+        Modifier.padding(bottom = 8.dp).testTag("sent-already"),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+
+@Composable
 private fun RejectDialog(
     overview: TransferOverview,
     onReject: (RejectReason) -> Unit,
@@ -301,6 +310,7 @@ private fun RejectDialog(
         title = { Text("Reject the transfer to ${overview.creditor.name}") },
         text = {
             LazyColumn(Modifier.width(520.dp).heightIn(max = 420.dp)) {
+                if (overview.transfer.status == TransferStatus.SENT) item { SentAlreadyWarning() }
                 items(RejectReason.entries) { option ->
                     Row(
                         Modifier.fillMaxWidth().clickable { reason = option }.testTag("reason-${option.code}"),

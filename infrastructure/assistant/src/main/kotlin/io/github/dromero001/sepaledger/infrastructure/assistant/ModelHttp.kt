@@ -91,7 +91,7 @@ internal class ModelHttp(
         val message =
             ((error as? JsonObject)?.get("message") as? JsonPrimitive)?.content
                 ?: (error as? JsonPrimitive)?.content
-        return message ?: body.trim().take(MAX_DETAIL_LENGTH).ifEmpty { "no details" }
+        return (message ?: body).trim().take(MAX_DETAIL_LENGTH).ifEmpty { "no details" }
     }
 
     private fun parseOrNull(text: String): JsonElement? =

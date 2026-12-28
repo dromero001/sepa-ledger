@@ -3,9 +3,6 @@ package io.github.dromero001.sepaledger.application
 import io.github.dromero001.sepaledger.application.port.AccountRepository
 import io.github.dromero001.sepaledger.application.port.BankStatementReader
 import io.github.dromero001.sepaledger.application.port.BankStatementRepository
-import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
-import io.github.dromero001.sepaledger.application.port.SettlementRepository
-import io.github.dromero001.sepaledger.application.port.TransferRepository
 import io.github.dromero001.sepaledger.domain.DomainError
 import io.github.dromero001.sepaledger.domain.Outcome
 import io.github.dromero001.sepaledger.domain.account.Iban
@@ -71,10 +68,8 @@ data class BankStatementAlreadyImported(
 class ImportBankStatementUseCase(
     private val reader: BankStatementReader,
     private val accounts: AccountRepository,
-    private val counterparties: CounterpartyRepository,
-    private val transfers: TransferRepository,
     private val statements: BankStatementRepository,
-    private val settlements: SettlementRepository,
+    private val reconciler: StatementReconciler,
     private val clock: Clock,
     private val commands: CommandExecutor,
 ) {
@@ -119,26 +114,16 @@ class ImportBankStatementUseCase(
                     )
                 statements.add(stored)
                 success(
-                    reconciliationOf(
-                        statement,
-                        stored,
-                        account,
-                        transfers.findAll(),
-                        counterparties.findAll(),
-                        settlements.findAll(),
-                    ),
+                    BankStatementReconciliation(stored.summary, account, reconciler.proposals(statement, account)),
                 )
             }
 
             earlier.document == BankStatementDocument(document) -> {
                 success(
-                    reconciliationOf(
-                        statement,
-                        earlier,
+                    BankStatementReconciliation(
+                        earlier.summary,
                         account,
-                        transfers.findAll(),
-                        counterparties.findAll(),
-                        settlements.findAll(),
+                        reconciler.proposals(statement, account),
                         alreadyImported = true,
                     ),
                 )

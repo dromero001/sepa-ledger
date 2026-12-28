@@ -50,4 +50,5 @@ fun bankEntry(
     creditorAccount = creditor.iban.value,
     creditorName = creditor.name.value,
     remittanceInformation = transfer.details.remittanceInformation?.value,
+    servicerReference = "BANK-${transfer.details.endToEndId}",
 )

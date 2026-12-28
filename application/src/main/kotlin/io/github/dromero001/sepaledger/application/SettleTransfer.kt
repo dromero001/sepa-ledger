@@ -1,6 +1,5 @@
 package io.github.dromero001.sepaledger.application
 
-import io.github.dromero001.sepaledger.application.port.BankStatementRepository
 import io.github.dromero001.sepaledger.application.port.IdGenerator
 import io.github.dromero001.sepaledger.application.port.LedgerRepository
 import io.github.dromero001.sepaledger.application.port.SettlementRepository
@@ -12,6 +11,7 @@ import io.github.dromero001.sepaledger.domain.ledger.JournalEntry
 import io.github.dromero001.sepaledger.domain.ledger.JournalEntryId
 import io.github.dromero001.sepaledger.domain.ledger.LedgerAccount
 import io.github.dromero001.sepaledger.domain.reconciliation.BankEntryReference
+import io.github.dromero001.sepaledger.domain.reconciliation.BankStatement
 import io.github.dromero001.sepaledger.domain.success
 import io.github.dromero001.sepaledger.domain.transfer.Transfer
 import io.github.dromero001.sepaledger.domain.transfer.TransferId
@@ -30,16 +30,18 @@ data class SettleTransfer(
 class SettleTransferUseCase(
     private val transfers: TransferRepository,
     private val ledger: LedgerRepository,
-    private val statements: BankStatementRepository,
+    private val evidence: SettlementEvidence,
     private val settlements: SettlementRepository,
     private val ids: IdGenerator,
     private val clock: Clock,
     private val commands: CommandExecutor,
 ) {
-    fun execute(command: SettleTransfer): Outcome<SettleTransferError, Transfer> =
-        commands.execute(command, describe = { describe(it, command.bankEntry) }) {
-            settle(command.transferId, command.bankEntry)
+    fun execute(command: SettleTransfer): Outcome<SettleTransferError, Transfer> {
+        val statement = command.bankEntry?.let { evidence.statementOf(command.transferId, it) }
+        return commands.execute(command, describe = { describe(it, command.bankEntry) }) {
+            settle(command.transferId, command.bankEntry, statement)
         }
+    }
 
     private fun describe(
         settled: Transfer,
@@ -49,19 +51,20 @@ class SettleTransferUseCase(
     private fun settle(
         id: TransferId,
         bankEntry: BankEntryReference?,
+        statement: BankStatement?,
     ): Outcome<SettleTransferError, Transfer> {
         val transfer = transfers.findById(id) ?: return failure(TransferNotFound(id))
         val settled = transfer.settle().getOrElse { return failure(TransitionNotAllowed(it)) }
         if (bankEntry != null) {
             val debtor = transfer.details.debtorAccountId
-            val statement = statements.find(debtor, bankEntry.statementId)
-            if (statement == null || bankEntry.entryNumber > statement.numberOfEntries) {
+            if (statement == null || bankEntry.entryNumber > statement.entries.size) {
                 return failure(BankEntryNotFound(bankEntry))
             }
             settlements.transferSettledFrom(debtor, bankEntry)?.let {
                 return failure(BankEntryAlreadySettledATransfer(bankEntry, it))
             }
-            settlements.add(id, debtor, bankEntry)
+            if (!evidence.supports(statement, bankEntry, transfer)) return failure(BankEntryDoesNotMatch(bankEntry, id))
+            settlements.add(id, debtor, bankEntry, statement.entries[bankEntry.entryNumber - 1].servicerReference)
         }
         val settlement =
             JournalEntry.move(

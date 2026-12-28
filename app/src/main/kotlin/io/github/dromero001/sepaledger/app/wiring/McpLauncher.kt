@@ -21,7 +21,7 @@ object McpLauncher {
         database: Path,
         input: InputStream,
         output: OutputStream,
-        clock: Clock = Clock.systemUTC(),
+        clock: Clock = AppContainer.systemClock(),
         osUser: CurrentUser = OsCurrentUser(),
     ) {
         val actor = McpClientUser(osUser)
