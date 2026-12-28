@@ -77,7 +77,11 @@ jobs:
           merge-multiple: true
 
       - name: Write the checksums
-        run: cd installers && sha256sum * | tee /tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
+        # GitHub puts a dot where a file name has a space, so the names are changed before they are written down.
+        run: |
+          cd installers
+          for file in *\ *; do mv "$file" "${file// /.}"; done
+          sha256sum * | tee /tmp/SHA256SUMS && mv /tmp/SHA256SUMS .
 
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
