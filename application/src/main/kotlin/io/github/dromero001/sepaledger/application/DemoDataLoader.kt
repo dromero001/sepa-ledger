@@ -60,6 +60,8 @@ class DemoDataLoader(
         val exportBatch: ExportPain001BatchUseCase,
         val settleTransfer: SettleTransferUseCase,
         val rejectTransfer: RejectTransferUseCase,
+        val discardDraft: DiscardDraftUseCase,
+        val returnTransfer: ReturnTransferUseCase,
     )
 
     fun load(): Outcome<DemoDataError, LoadedDemoData> {
@@ -80,6 +82,14 @@ class DemoDataLoader(
             val vanDijk = counterparty("Van Dijk Logistiek BV", "NL91ABNA0417164300", bic = "DEMONL2AXXX")
             val ferraro = counterparty("Officina Ferraro Srl", "IT60X0542811101000000123456", bic = null)
             val bergblick = counterparty("Bergblick Uhren AG", "CH9300762011623852957", "DEMOCHZZXXX", zurich())
+
+            val discarded = draft(madrid, atelier, "1250.00", "FA-2026-118-BIS", "Invoice FA-2026-118, sent twice")
+            useCases.discardDraft.execute(DiscardDraft(discarded.id)).getOrThrow()
+            val returned = sent(berlin, ferraro, "310.00", "OF-55087", "Invoice 55087")
+            useCases.settleTransfer.execute(SettleTransfer(returned.id)).getOrThrow()
+            useCases.returnTransfer
+                .execute(ReturnTransfer(returned.id, RejectReason.CLOSED_ACCOUNT_NUMBER))
+                .getOrThrow()
 
             draft(madrid, atelier, "1250.00", "FA-2026-118", "Invoice FA-2026-118, design services", days = 2)
             draft(berlin, ferraro, "642.30", null, "Spare parts order 7781", days = 5)

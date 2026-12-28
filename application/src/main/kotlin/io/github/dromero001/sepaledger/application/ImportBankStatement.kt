@@ -135,6 +135,13 @@ class ImportBankStatementUseCase(
         }
     }
 
+    private fun returnsIn(proposals: List<ReconciliationProposal>): String =
+        when (val returns = proposals.count { it is ReconciliationProposal.ReturnToRecord }) {
+            0 -> ""
+            1 -> "1 return to record, "
+            else -> "$returns returns to record, "
+        }
+
     private fun describe(result: BankStatementReconciliation): String {
         val statement = "Statement ${result.statement.statementId} of ${result.account.iban.formatted()}"
         if (result.alreadyImported) {
@@ -144,6 +151,7 @@ class ImportBankStatementUseCase(
         return "Imported ${statement.replaceFirstChar(Char::lowercaseChar)}: " +
             "${proposals.count { it is ReconciliationProposal.Match }} to settle, " +
             "${proposals.count { it is ReconciliationProposal.AlreadySettled }} already settled, " +
+            returnsIn(proposals) +
             "${proposals.count { it is ReconciliationProposal.Mismatch }} mismatches, " +
             "${proposals.count { it is ReconciliationProposal.Unmatched }} unmatched"
     }

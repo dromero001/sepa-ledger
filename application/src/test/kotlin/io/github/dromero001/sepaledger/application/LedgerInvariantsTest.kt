@@ -55,6 +55,15 @@ class LedgerInvariantsTest {
             val transfer: Int,
             val reason: RejectReason,
         ) : Step
+
+        data class Discard(
+            val transfer: Int,
+        ) : Step
+
+        data class Return(
+            val transfer: Int,
+            val reason: RejectReason,
+        ) : Step
     }
 
     private val steps: Arb<Step> =
@@ -66,6 +75,8 @@ class LedgerInvariantsTest {
             Arb.int(0..20).map(Step::Export),
             Arb.int(0..20).map(Step::Settle),
             Arb.bind(Arb.int(0..20), Arb.enum<RejectReason>(), Step::Reject),
+            Arb.int(0..20).map(Step::Discard),
+            Arb.bind(Arb.int(0..20), Arb.enum<RejectReason>(), Step::Return),
         )
 
     @Test
@@ -111,6 +122,14 @@ class LedgerInvariantsTest {
             is Step.Reject -> {
                 transfer(step.transfer)?.let { rejectTransfer.execute(RejectTransfer(it, step.reason)) }
             }
+
+            is Step.Discard -> {
+                transfer(step.transfer)?.let { discardDraft.execute(DiscardDraft(it)) }
+            }
+
+            is Step.Return -> {
+                transfer(step.transfer)?.let { returnTransfer.execute(ReturnTransfer(it, step.reason)) }
+            }
         }
     }
 
@@ -130,7 +149,7 @@ class LedgerInvariantsTest {
         all.forEach { transfer ->
             val expectedEntries =
                 when (transfer.status) {
-                    TransferStatus.DRAFT -> 0
+                    TransferStatus.DRAFT, TransferStatus.DISCARDED -> 0
 
                     // nothing reserved yet
                     TransferStatus.SUBMITTED, TransferStatus.SENT -> 1
@@ -139,7 +158,10 @@ class LedgerInvariantsTest {
                     TransferStatus.SETTLED -> 2
 
                     // the reservation and the settlement
-                    TransferStatus.REJECTED -> 2 // the reservation and its reversal
+                    TransferStatus.REJECTED -> 2
+
+                    // the reservation and its reversal
+                    TransferStatus.RETURNED -> 3 // the reservation, the settlement and the return
                 }
             ledger.entriesFor(transfer.id).size shouldBe expectedEntries
         }

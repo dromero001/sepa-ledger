@@ -27,10 +27,12 @@ Owner decisions (19/12/2026): Kotlin + Compose Multiplatform Desktop; code, READ
    - **Idempotency**: each request carries an idempotency key; repeating it returns the original transfer and never
      posts twice.
    - **State machine**: `DRAFT → SUBMITTED → SENT → SETTLED`, or `→ REJECTED` (with an ISO reason code) from `SUBMITTED`
-     or `SENT`. Illegal transitions are rejected.
+     or `SENT`; since 1.4.0 also `DRAFT → DISCARDED` and `SETTLED → RETURNED` ([ADR 14](adr/0014-discarded-drafts-and-returns.md)).
+     Illegal transitions are rejected.
      - SUBMITTED: funds reserved — entry debtor → SEPA clearing (rejected if the available balance is insufficient).
      - SETTLED: entry SEPA clearing → external (out of our books).
      - REJECTED after funds were reserved: reversing entry back to the debtor.
+     - RETURNED: entry external → debtor.
    - **pain.001.001.09 export**: the selected SUBMITTED transfers of one debtor account in one batch file (Group
      Header, Payment Information, Credit Transfer Transaction Information), validated against the official XSD
      before writing; exporting marks them SENT.
@@ -77,7 +79,7 @@ command, which now records the bank entry it came from; mismatches name each dif
 why. A *Bank statements* screen imports and shows the proposals; the MCP server reads them through two read-only
 tools. Details in [ADR 13](adr/0013-camt053-import-and-reconciliation.md).
 
-Out of v1 (roadmap): returns, balance comparison and matching without an end-to-end id for bank statements, pain.002 status reports, SEPA Direct Debit
+Out of v1 (roadmap): returns with a fee taken off, balance comparison and matching without an end-to-end id for bank statements, pain.002 status reports, SEPA Direct Debit
 (pain.008), multi-currency, user accounts and roles, REST API.
 
 ## Architecture

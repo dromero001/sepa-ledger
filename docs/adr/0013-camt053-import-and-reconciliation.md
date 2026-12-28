@@ -144,3 +144,5 @@ A review found entries proposed as a match that a person could have settled by t
   moment. Before, only the screen guaranteed it.
 - **One page of a longer statement** (`StmtPgntn`, `MsgPgntn`) is refused: the pages share the statement's id, so the
   first one was imported without a warning and the others were refused as repeated.
+
+Returns, left out above, are covered since the same day: see [ADR 14](0014-discarded-drafts-and-returns.md).

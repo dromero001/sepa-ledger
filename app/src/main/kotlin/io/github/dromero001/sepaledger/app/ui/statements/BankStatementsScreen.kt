@@ -32,6 +32,7 @@ import io.github.dromero001.sepaledger.app.ui.common.Badge
 import io.github.dromero001.sepaledger.app.ui.common.CodeText
 import io.github.dromero001.sepaledger.app.ui.common.EmptyState
 import io.github.dromero001.sepaledger.app.ui.common.LocalZone
+import io.github.dromero001.sepaledger.app.ui.common.ReturnDialog
 import io.github.dromero001.sepaledger.app.ui.common.ScreenHeader
 import io.github.dromero001.sepaledger.app.ui.common.SettleConfirmationDialog
 import io.github.dromero001.sepaledger.app.ui.common.display
@@ -68,7 +69,11 @@ fun BankStatementsScreen(
                 val selected = state.selected
                 when {
                     selected != null -> {
-                        Reconciliation(selected, onSettle = viewModel::startSettling)
+                        Reconciliation(
+                            selected,
+                            onSettle = viewModel::startSettling,
+                            onReturn = viewModel::startReturning,
+                        )
                     }
 
                     state.loaded -> {
@@ -99,12 +104,23 @@ fun BankStatementsScreen(
             onDismiss = viewModel::cancelSettling,
         )
     }
+    state.returning?.let { returning ->
+        ReturnDialog(
+            creditor = returning.creditor.name.value,
+            amount = returning.proposal.transfer.details.amount,
+            bankEntry = returning.entry.toString(),
+            onReturn = viewModel::recordReturn,
+            onDismiss = viewModel::cancelReturning,
+            initial = returning.proposal.reason,
+        )
+    }
 }
 
 @Composable
 private fun Reconciliation(
     reconciliation: BankStatementReconciliation,
     onSettle: (ReconciliationProposal.Match) -> Unit,
+    onReturn: (ReconciliationProposal.ReturnToRecord) -> Unit,
 ) {
     val statement = reconciliation.statement
     val counts = ProposalCounts.of(reconciliation.proposals)
@@ -118,6 +134,7 @@ private fun Reconciliation(
         Text(
             "Created by the bank ${statement.createdAt.display(LocalZone.current)}  ·  " +
                 "${counts.toSettle} to settle, ${counts.alreadySettled} already settled, " +
+                counts.returns +
                 "${counts.mismatches} ${if (counts.mismatches == 1) "mismatch" else "mismatches"}, " +
                 "${counts.unmatched} unmatched",
             style = MaterialTheme.typography.bodySmall,
@@ -126,7 +143,7 @@ private fun Reconciliation(
         )
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(reconciliation.proposals) { index, proposal ->
-                ProposalRow(index, proposal, onSettle)
+                ProposalRow(index, proposal, onSettle, onReturn)
             }
         }
     }
@@ -137,6 +154,7 @@ private fun ProposalRow(
     index: Int,
     proposal: ReconciliationProposal,
     onSettle: (ReconciliationProposal.Match) -> Unit,
+    onReturn: (ReconciliationProposal.ReturnToRecord) -> Unit,
 ) {
     val entry = proposal.entry
     Card(
@@ -181,6 +199,12 @@ private fun ProposalRow(
                         modifier = Modifier.testTag("settle-$index"),
                     ) { Text("Settle") }
                 }
+                if (proposal is ReconciliationProposal.ReturnToRecord) {
+                    FilledTonalButton(
+                        onClick = { onReturn(proposal) },
+                        modifier = Modifier.testTag("return-$index"),
+                    ) { Text("Record") }
+                }
             }
         }
     }
@@ -197,6 +221,14 @@ private fun ProposalBadge(proposal: ReconciliationProposal) {
 
             is ReconciliationProposal.AlreadySettled -> {
                 "Already settled" to (scheme.secondaryContainer to scheme.onSecondaryContainer)
+            }
+
+            is ReconciliationProposal.ReturnToRecord -> {
+                "Returned" to (scheme.tertiaryContainer to scheme.onTertiaryContainer)
+            }
+
+            is ReconciliationProposal.AlreadyReturned -> {
+                "Already returned" to (scheme.secondaryContainer to scheme.onSecondaryContainer)
             }
 
             is ReconciliationProposal.Mismatch -> {
@@ -220,6 +252,20 @@ private fun reason(proposal: ReconciliationProposal): String =
 
         is ReconciliationProposal.AlreadySettled -> {
             "The transfer ${proposal.transfer.details.endToEndId} is already settled"
+        }
+
+        is ReconciliationProposal.ReturnToRecord -> {
+            "The bank gives back the settled transfer" +
+                (
+                    proposal.entry.returned?.reasonCode?.let { code ->
+                        ": $code ${proposal.reason?.description.orEmpty()}"
+                    }
+                        ?: ""
+                )
+        }
+
+        is ReconciliationProposal.AlreadyReturned -> {
+            "The return of transfer ${proposal.transfer.details.endToEndId} is already recorded"
         }
 
         is ReconciliationProposal.Mismatch -> {

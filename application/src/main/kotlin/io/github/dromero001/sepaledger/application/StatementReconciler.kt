@@ -2,6 +2,7 @@ package io.github.dromero001.sepaledger.application
 
 import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
+import io.github.dromero001.sepaledger.application.port.ReturnRepository
 import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransferRepository
 import io.github.dromero001.sepaledger.domain.account.OwnAccount
@@ -20,6 +21,7 @@ class StatementReconciler(
     private val counterparties: CounterpartyRepository,
     private val transfers: TransferRepository,
     private val settlements: SettlementRepository,
+    private val returns: ReturnRepository,
     private val paymentMessages: PaymentMessageRepository,
     private val clock: Clock,
 ) {
@@ -33,6 +35,8 @@ class StatementReconciler(
             TransferHistory(
                 settledFrom = settlements.findAll(),
                 bankReferences = settlements.findBankReferences(),
+                returnedFrom = returns.findAll(),
+                returnReferences = returns.findBankReferences(),
                 sentOn =
                     all
                         .mapNotNull { transfer -> exportDays[transfer.messageId]?.let { transfer.id to it } }

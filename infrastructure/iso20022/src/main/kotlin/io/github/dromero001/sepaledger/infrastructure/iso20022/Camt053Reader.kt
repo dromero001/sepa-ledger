@@ -8,6 +8,7 @@ import io.github.dromero001.sepaledger.domain.failure
 import io.github.dromero001.sepaledger.domain.getOrElse
 import io.github.dromero001.sepaledger.domain.money.Money
 import io.github.dromero001.sepaledger.domain.reconciliation.BankEntry
+import io.github.dromero001.sepaledger.domain.reconciliation.BankReturn
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatement
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
 import io.github.dromero001.sepaledger.domain.reconciliation.EntryDirection
@@ -141,6 +142,7 @@ class Camt053Reader(
                         ?.takeIf { it.isNotEmpty() },
                 reversal = reversal,
                 servicerReference = servicerReference,
+                returned = transaction?.optional("RtrInf")?.let(::returnOf),
             )
         }
         return when (transactions.size) {
@@ -166,6 +168,9 @@ class Camt053Reader(
             }
         }
     }
+
+    /** The reason of a return only counts when it is a code: a bank's own words are not one we could record. */
+    private fun returnOf(information: Element) = BankReturn(information.optional("Rsn")?.optional("Cd")?.text())
 
     /** The IBAN that identifies an account, if it is an IBAN that does. */
     private fun ibanOf(account: Element): String? = account.child("Id").optional("IBAN")?.text()

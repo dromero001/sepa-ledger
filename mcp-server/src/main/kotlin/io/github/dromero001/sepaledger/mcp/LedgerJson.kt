@@ -109,6 +109,7 @@ internal fun TransferOverview.toJson(withKey: Boolean = false): JsonObject =
         put("created_at", transfer.createdAt.toString())
         transfer.messageId?.let { put("message_id", it.toString()) }
         transfer.rejectReason?.let { put("reject_reason", it.toJson()) }
+        transfer.returnReason?.let { put("return_reason", it.toJson()) }
         if (withKey) put("idempotency_key", transfer.idempotencyKey.value)
     }
 

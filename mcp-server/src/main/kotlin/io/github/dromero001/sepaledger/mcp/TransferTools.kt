@@ -29,7 +29,8 @@ internal class TransferTools(
             description =
                 "Lists the outgoing SEPA credit transfers, newest first, optionally only those in one status: " +
                     "DRAFT (created, no money moved), SUBMITTED (funds reserved), SENT (exported to the bank in a " +
-                    "pain.001 message), SETTLED (executed) or REJECTED (refused by a bank, funds returned). $UNTRUSTED",
+                    "pain.001 message), SETTLED (executed), REJECTED (refused by a bank, funds back in the account), " +
+                    "DISCARDED (a draft given up) or RETURNED (sent back by the bank after settling). $UNTRUSTED",
             parameters =
                 listOf(
                     Parameter(
@@ -54,8 +55,8 @@ internal class TransferTools(
             title = "Transfer details",
             description =
                 "Shows one transfer: its status, parties, references, idempotency key, the message id it was sent " +
-                    "in, its reject reason, and the journal entries it booked (the reservation on submit, the " +
-                    "settlement, or the reversal of a rejection). $UNTRUSTED",
+                    "in, its reject or return reason, and the journal entries it booked (the reservation, the " +
+                    "settlement, the reversal of a rejection or the return). $UNTRUSTED",
             parameters = listOf(transferIdParameter),
         ) {
             services.findTransfer.execute(parsed("transfer_id", ::transferId)).map { it.toJson() }

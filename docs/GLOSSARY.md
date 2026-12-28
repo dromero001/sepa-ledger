@@ -41,14 +41,16 @@ Packages are abbreviated: `domain.*` is `io.github.dromero001.sepaledger.domain.
 |------|-------|--------|-------|-------------|
 | **transfer** | An outgoing SEPA credit transfer, with its life cycle. | A payment message; a journal entry. | payment, order, transaction | `Transfer`, `TransferId` |
 | **credit transfer** | The SEPA Credit Transfer scheme (SCT), which every transfer here follows. Inside a pain.001 message, one transfer is a *credit transfer transaction*. | A direct debit (pain.008). | wire, bank transfer | `CreditTransferTransaction` |
-| **status** | Where a transfer is in its life cycle: DRAFT, SUBMITTED, SENT, SETTLED or REJECTED. | | state (in the UI) | `TransferStatus` |
+| **status** | Where a transfer is in its life cycle: DRAFT, SUBMITTED, SENT, SETTLED, REJECTED, DISCARDED or RETURNED. | | state (in the UI) | `TransferStatus` |
 | **draft** | A created transfer that moves no money yet. The only thing an MCP client can create. | | pending | `TransferStatus.DRAFT`, `CreateTransfer` |
 | **submit** | To approve a draft: its funds are reserved. Refused when the balance does not cover the amount. | Sending to the bank. | approve, confirm | `SubmitTransfer` |
 | **reservation** | The journal entry that moves a submitted transfer's amount from the debtor's account to SEPA clearing. | A hold outside the ledger. | hold, block | `SubmitTransferUseCase` |
 | **SEPA clearing** | The internal ledger account holding the funds of submitted and sent transfers until they settle or are rejected. | The interbank clearing process itself, which the ledger only reflects. | suspense, transit | `Internal.SEPA_CLEARING` |
 | **settlement** | The bank's confirmation that a sent transfer was executed: its funds leave SEPA clearing for the external account. | | completion, payment | `SettleTransfer`, `TransferStatus.SETTLED` |
-| **rejection** | A submitted or sent transfer refused, with a reject reason; its reservation is reversed. | A *return*, which in SEPA happens after settlement (roadmap). | cancel | `RejectTransfer`, `TransferStatus.REJECTED` |
-| **reject reason** | An ISO 20022 external status reason code, such as AC04 *Account closed*. Its description is the standard's text. | | error code | `RejectReason` |
+| **discard** | To give up a draft: nothing is booked, and it stays on record. | A rejection; deleting. | delete, cancel | `DiscardDraft`, `TransferStatus.DISCARDED` |
+| **rejection** | A submitted or sent transfer refused, with a reject reason; its reservation is reversed. | A *return*, which happens after settlement. | cancel | `RejectTransfer`, `TransferStatus.REJECTED` |
+| **return** | A settled transfer that the creditor's bank sends back, with a reason; a new entry brings the money from the external account into the debtor's. | A rejection; a *reversal* of an entry. | refund, chargeback | `ReturnTransfer`, `TransferStatus.RETURNED`, camt.053 `RtrInf` |
+| **reject reason** | An ISO 20022 external status reason code, such as AC04 *Account closed*, for a rejection or a return. Its description is the standard's text. | | error code | `RejectReason` |
 | **requested execution date** | The date the debtor wants the transfer executed; today or later. A date already passed at export is moved to the export day. | The settlement date. | value date, due date | `TransferDetails.requestedExecutionDate` |
 | **end-to-end id** | The debtor's reference for a transfer, passed unchanged to the creditor; `NOTPROVIDED` when absent. Up to 35 characters. | The message id or the idempotency key. | reference, ref | `EndToEndId` |
 | **remittance information** | Free text for the creditor, such as an invoice number; up to 140 SEPA characters. | The end-to-end id. | description, concept, memo | `RemittanceInformation` |

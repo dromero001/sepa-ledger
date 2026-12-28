@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
+Two endings a transfer did not have ([ADR 14](docs/adr/0014-discarded-drafts-and-returns.md)). The ledger is updated the
+first time it is opened, and earlier versions cannot read transfers with the new statuses.
+
+### Added
+
+- **Discard a draft** that will never be submitted, after confirming it. It stays on record and moves no money.
+- **Record the return** of a settled transfer, with its ISO 20022 reason: the money goes back from the external account
+  to the debtor's, and the settlement stays on record.
+- Imported camt.053 statements recognise returns (`RtrInf`) and propose recording them, with the bank's reason already
+  chosen; the command checks the entry again. The same return in another statement reads *already returned*.
+- The demo data has a discarded draft and a returned transfer, and the MCP tools show both statuses, the return reason
+  and the new proposals. No MCP tool discards or returns.
+
 ## [1.3.0] - 2026-12-28
 
 The result of a review of the money, the files and the permissions. **Update if you use 1.2.0 or earlier: a rejected

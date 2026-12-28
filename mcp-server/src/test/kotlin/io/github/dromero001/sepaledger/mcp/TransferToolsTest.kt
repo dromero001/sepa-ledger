@@ -59,7 +59,10 @@ class TransferToolsTest {
     @Test
     fun `refuses a status that does not exist`() {
         app.callTool("list_transfers", """{"status": "PAID"}""").shouldFail() shouldBe
-            ArgumentError.InvalidArgument("status", "'PAID' is not one of DRAFT, SUBMITTED, SENT, SETTLED, REJECTED")
+            ArgumentError.InvalidArgument(
+                "status",
+                "'PAID' is not one of DRAFT, SUBMITTED, SENT, SETTLED, REJECTED, DISCARDED, RETURNED",
+            )
     }
 
     @Test

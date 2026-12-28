@@ -46,11 +46,16 @@ data class Transfer private constructor(
     /** The pain.001 message the transfer was sent in, once it has been sent. */
     val messageId: MessageId?,
     val rejectReason: RejectReason?,
+    /** Why the creditor's bank sent the money back, once it has. */
+    val returnReason: RejectReason? = null,
 ) {
     init {
         require(details.amount.isPositive && details.amount.currency == EUR) { "Invalid amount ${details.amount}" }
         require((status == TransferStatus.REJECTED) == (rejectReason != null)) {
             "A transfer has a reject reason if and only if it is rejected ($status, $rejectReason)"
+        }
+        require((status == TransferStatus.RETURNED) == (returnReason != null)) {
+            "A transfer has a return reason if and only if it is returned ($status, $returnReason)"
         }
         require(status !in sentStatuses || messageId != null) { "A $status transfer needs its message id" }
         require(status !in unsentStatuses || messageId == null) { "A $status transfer has no message id yet" }
@@ -63,6 +68,13 @@ data class Transfer private constructor(
 
     fun settle(): Outcome<TransferError.IllegalTransition, Transfer> = moveTo(TransferStatus.SETTLED)
 
+    /** Gives up a draft: it stays on record and can never be submitted. */
+    fun discard(): Outcome<TransferError.IllegalTransition, Transfer> = moveTo(TransferStatus.DISCARDED)
+
+    /** The creditor's bank sent the money back after the transfer had been settled. */
+    fun returnFunds(reason: RejectReason): Outcome<TransferError.IllegalTransition, Transfer> =
+        moveTo(TransferStatus.RETURNED, returnReason = reason)
+
     fun reject(reason: RejectReason): Outcome<TransferError.IllegalTransition, Transfer> =
         moveTo(TransferStatus.REJECTED, rejectReason = reason)
 
@@ -70,9 +82,17 @@ data class Transfer private constructor(
         next: TransferStatus,
         messageId: MessageId? = this.messageId,
         rejectReason: RejectReason? = null,
+        returnReason: RejectReason? = null,
     ): Outcome<TransferError.IllegalTransition, Transfer> =
         if (status.canBecome(next)) {
-            success(copy(status = next, messageId = messageId, rejectReason = rejectReason))
+            success(
+                copy(
+                    status = next,
+                    messageId = messageId,
+                    rejectReason = rejectReason,
+                    returnReason = returnReason,
+                ),
+            )
         } else {
             failure(TransferError.IllegalTransition(status, next))
         }
@@ -81,8 +101,8 @@ data class Transfer private constructor(
         /** The largest amount a SEPA credit transfer can carry, per the EPC rulebook. */
         val SEPA_MAXIMUM: Money = Money.ofMinorUnits(99_999_999_999L, EUR)
 
-        private val sentStatuses = setOf(TransferStatus.SENT, TransferStatus.SETTLED)
-        private val unsentStatuses = setOf(TransferStatus.DRAFT, TransferStatus.SUBMITTED)
+        private val sentStatuses = setOf(TransferStatus.SENT, TransferStatus.SETTLED, TransferStatus.RETURNED)
+        private val unsentStatuses = setOf(TransferStatus.DRAFT, TransferStatus.SUBMITTED, TransferStatus.DISCARDED)
 
         fun draft(
             id: TransferId,
@@ -121,6 +141,7 @@ data class Transfer private constructor(
             status: TransferStatus,
             messageId: MessageId?,
             rejectReason: RejectReason?,
-        ): Transfer = Transfer(id, idempotencyKey, details, createdAt, status, messageId, rejectReason)
+            returnReason: RejectReason? = null,
+        ): Transfer = Transfer(id, idempotencyKey, details, createdAt, status, messageId, rejectReason, returnReason)
     }
 }

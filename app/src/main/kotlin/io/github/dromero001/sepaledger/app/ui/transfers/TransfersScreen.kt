@@ -1,6 +1,5 @@
 package io.github.dromero001.sepaledger.app.ui.transfers
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,16 +23,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -44,6 +39,8 @@ import io.github.dromero001.sepaledger.app.ui.common.AmountText
 import io.github.dromero001.sepaledger.app.ui.common.CodeText
 import io.github.dromero001.sepaledger.app.ui.common.EmptyState
 import io.github.dromero001.sepaledger.app.ui.common.LocalZone
+import io.github.dromero001.sepaledger.app.ui.common.ReasonDialog
+import io.github.dromero001.sepaledger.app.ui.common.ReturnDialog
 import io.github.dromero001.sepaledger.app.ui.common.ScreenHeader
 import io.github.dromero001.sepaledger.app.ui.common.SettleConfirmationDialog
 import io.github.dromero001.sepaledger.app.ui.common.StatusBadge
@@ -68,7 +65,7 @@ fun TransfersScreen(
     Column {
         ScreenHeader(
             "Transfers",
-            "Draft, submit, export as pain.001, then settle or reject with an ISO 20022 reason.",
+            "Draft, submit, export as pain.001, then settle, or reject or return with an ISO 20022 reason.",
         ) {
             OutlinedButton(onClick = onNewTransfer, modifier = Modifier.testTag("new-transfer")) {
                 Icon(Icons.Filled.Add, contentDescription = null)
@@ -105,6 +102,8 @@ fun TransfersScreen(
                             onSubmit = { viewModel.submit(overview.transfer.id) },
                             onSettle = { viewModel.startSettling(overview.transfer.id) },
                             onReject = { viewModel.startRejecting(overview.transfer.id) },
+                            onDiscard = { viewModel.startDiscarding(overview.transfer.id) },
+                            onReturn = { viewModel.startReturning(overview.transfer.id) },
                             onExplain = { explanations.explain(overview) },
                         )
                     }
@@ -135,6 +134,18 @@ fun TransfersScreen(
     state.rejecting?.let { overview ->
         RejectDialog(overview, onReject = viewModel::reject, onDismiss = viewModel::cancelRejecting)
     }
+    state.discarding?.let { overview ->
+        DiscardDialog(overview, onDiscard = viewModel::confirmDiscarding, onDismiss = viewModel::cancelDiscarding)
+    }
+    state.returning?.let { overview ->
+        ReturnDialog(
+            creditor = overview.creditor.name.value,
+            amount = overview.transfer.details.amount,
+            bankEntry = null,
+            onReturn = viewModel::recordReturn,
+            onDismiss = viewModel::cancelReturning,
+        )
+    }
     explanation?.let { ExplanationDialog(it, onAsk = explanations::askAssistant, onDismiss = explanations::close) }
 }
 
@@ -146,6 +157,8 @@ private fun TransferRow(
     onSubmit: () -> Unit,
     onSettle: () -> Unit,
     onReject: () -> Unit,
+    onDiscard: () -> Unit,
+    onReturn: () -> Unit,
     onExplain: () -> Unit,
 ) {
     val transfer = overview.transfer
@@ -187,7 +200,7 @@ private fun TransferRow(
                     listOfNotNull(
                         "Execution ${details.requestedExecutionDate}",
                         transfer.messageId?.let { "Message $it" },
-                        transfer.rejectReason?.let { "Reason ${it.code} ${it.description}" },
+                        (transfer.rejectReason ?: transfer.returnReason)?.let { "Reason ${it.code} ${it.description}" },
                     ).joinToString("  ·  "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,6 +213,10 @@ private fun TransferRow(
             ) {
                 when (transfer.status) {
                     TransferStatus.DRAFT -> {
+                        TextButton(
+                            onClick = onDiscard,
+                            modifier = Modifier.testTag("discard-${details.endToEndId}"),
+                        ) { Text("Discard") }
                         FilledTonalButton(
                             onClick = onSubmit,
                             modifier = Modifier.testTag("submit-${details.endToEndId}"),
@@ -229,7 +246,14 @@ private fun TransferRow(
                         ) { Text("Explain") }
                     }
 
-                    TransferStatus.SETTLED -> {}
+                    TransferStatus.SETTLED -> {
+                        TextButton(
+                            onClick = onReturn,
+                            modifier = Modifier.testTag("return-${details.endToEndId}"),
+                        ) { Text("Returned...") }
+                    }
+
+                    TransferStatus.DISCARDED, TransferStatus.RETURNED -> {}
                 }
             }
         }
@@ -290,6 +314,27 @@ private fun PaymentFiles(
 }
 
 @Composable
+private fun DiscardDialog(
+    overview: TransferOverview,
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Discard the draft to ${overview.creditor.name}?") },
+    text = {
+        Text(
+            "${overview.transfer.details.amount.display()}, end-to-end id ${overview.transfer.details.endToEndId}. " +
+                "It stays on record as discarded and can never be submitted; no money has moved.",
+            Modifier.width(520.dp).testTag("discard-confirmation"),
+        )
+    },
+    confirmButton = {
+        Button(onClick = onDiscard, modifier = Modifier.testTag("confirm-discard")) { Text("Discard draft") }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Keep it") } },
+)
+
+@Composable
 private fun SentAlreadyWarning() =
     Text(
         "Reject it only if the bank did. Its payment file is not delivered from here any more, but a file the bank " +
@@ -303,34 +348,14 @@ private fun RejectDialog(
     overview: TransferOverview,
     onReject: (RejectReason) -> Unit,
     onDismiss: () -> Unit,
-) {
-    var reason by remember { mutableStateOf(RejectReason.NOT_SPECIFIED_REASON_AGENT_GENERATED) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Reject the transfer to ${overview.creditor.name}") },
-        text = {
-            LazyColumn(Modifier.width(520.dp).heightIn(max = 420.dp)) {
-                if (overview.transfer.status == TransferStatus.SENT) item { SentAlreadyWarning() }
-                items(RejectReason.entries) { option ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { reason = option }.testTag("reason-${option.code}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = reason == option, onClick = { reason = option })
-                        Text("${option.code}  ${option.description}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onReject(reason) },
-                modifier = Modifier.testTag("confirm-reject"),
-            ) { Text("Reject transfer") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
+) = ReasonDialog(
+    title = "Reject the transfer to ${overview.creditor.name}",
+    confirm = "Reject transfer",
+    confirmTag = "confirm-reject",
+    onConfirm = onReject,
+    onDismiss = onDismiss,
+    explanation = { if (overview.transfer.status == TransferStatus.SENT) SentAlreadyWarning() },
+)
 
 @Composable
 private fun ExplanationDialog(

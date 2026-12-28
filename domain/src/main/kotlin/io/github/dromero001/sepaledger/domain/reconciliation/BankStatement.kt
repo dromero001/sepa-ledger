@@ -71,11 +71,18 @@ data class BankEntry(
     val reversal: Boolean = false,
     /** `AcctSvcrRef` alone: the same in every statement that repeats the entry, unlike a number within a statement. */
     val servicerReference: String? = null,
+    /** The entry gives back a payment made earlier (camt.053 `RtrInf`), and why. */
+    val returned: BankReturn? = null,
 ) {
     init {
         require(!amount.isNegative) { "A bank entry's amount is never negative: $amount" }
     }
 }
+
+/** That a bank entry is a return, with the reason code the bank gives (`RtrInf/Rsn/Cd`), if it gives one. */
+data class BankReturn(
+    val reasonCode: String?,
+)
 
 /** A bank-to-customer statement (camt.053) of one of our accounts, as the bank sent it. */
 data class BankStatement(

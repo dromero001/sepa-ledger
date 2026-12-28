@@ -8,9 +8,11 @@ import io.github.dromero001.sepaledger.application.port.BankStatementRepository
 import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
 import io.github.dromero001.sepaledger.application.port.LedgerRepository
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
+import io.github.dromero001.sepaledger.application.port.ReturnRepository
 import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransactionRunner
 import io.github.dromero001.sepaledger.application.port.TransferRepository
+import io.github.dromero001.sepaledger.domain.Outcome
 import io.github.dromero001.sepaledger.domain.account.AccountId
 import io.github.dromero001.sepaledger.domain.account.Counterparty
 import io.github.dromero001.sepaledger.domain.account.CounterpartyId
@@ -62,6 +64,7 @@ abstract class RepositoryContract {
     protected abstract val paymentMessages: PaymentMessageRepository
     protected abstract val bankStatements: BankStatementRepository
     protected abstract val settlements: SettlementRepository
+    protected abstract val returns: ReturnRepository
 
     private val at = Instant.parse("2026-12-19T10:15:30.123456Z")
     private val debtor =
@@ -367,5 +370,52 @@ abstract class RepositoryContract {
             settlements.add(TransferId(UUID(7, 2)), debtor.id, BankEntryReference(statement.statementId, 2), "REF-2")
         }
         tx { settlements.findBankReferences() } shouldBe mapOf(TransferId(UUID(7, 2)) to "REF-2")
+    }
+
+    @Test
+    fun `keeps the bank entry each return came from, apart from the settlements`() {
+        givenParties()
+        val statement = bankStatement("STMT-1")
+        val entry = BankEntryReference(statement.statementId, 2)
+        tx {
+            bankStatements.add(statement)
+            transfers.add(draft(1, key = "k1"))
+            transfers.add(draft(2, key = "k2"))
+            returns.add(TransferId(UUID(7, 1)), debtor.id, entry, "REF-9")
+        }
+
+        tx { returns.findAll() } shouldBe mapOf(TransferId(UUID(7, 1)) to entry)
+        tx { returns.findBankReferences() } shouldBe mapOf(TransferId(UUID(7, 1)) to "REF-9")
+        tx { returns.transferReturnedFrom(debtor.id, entry) } shouldBe TransferId(UUID(7, 1))
+        tx { settlements.findAll() } shouldBe emptyMap()
+        shouldThrowAny { tx { returns.add(TransferId(UUID(7, 2)), debtor.id, entry) } }
+    }
+
+    @Test
+    fun `stores a discarded draft, and a returned transfer with its reason`() {
+        givenParties()
+        val draft = draft(1, key = "k1")
+        val sent = draft(2, key = "k2")
+        val steps =
+            listOf<(Transfer) -> Outcome<*, Transfer>>(
+                Transfer::submit,
+                { it.markSent(MessageId.parse("MSG-1").shouldSucceed()) },
+                Transfer::settle,
+                { it.returnFunds(RejectReason.CLOSED_ACCOUNT_NUMBER) },
+            )
+        tx {
+            transfers.add(draft)
+            transfers.add(sent)
+        }
+        val discarded = draft.discard().shouldSucceed()
+        tx { transfers.update(discarded) }
+        val returned =
+            steps.fold(sent) { transfer, step ->
+                step(transfer).shouldSucceed().also { next -> tx { transfers.update(next) } }
+            }
+
+        tx { transfers.findById(draft.id) } shouldBe discarded
+        tx { transfers.findById(sent.id) } shouldBe returned
+        returned.returnReason shouldBe RejectReason.CLOSED_ACCOUNT_NUMBER
     }
 }

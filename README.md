@@ -32,9 +32,10 @@ The ledger is a SQLite file in your application data folder: `%APPDATA%\SEPA Led
 - **Double-entry ledger.** Every movement is a journal entry whose postings sum to zero; an unbalanced entry cannot
   even be constructed. Balances are always derived from the postings. The ledger is append-only, down to database
   triggers: mistakes are corrected with reversals. Each account has a statement with its running balance.
-- **SEPA credit transfers.** `DRAFT → SUBMITTED → SENT → SETTLED`, or `REJECTED` with an ISO 20022 reason code.
+- **SEPA credit transfers.** `DRAFT → SUBMITTED → SENT → SETTLED`, or `REJECTED` with an ISO 20022 reason code. A draft
+  can be discarded, and a settled transfer returned by the creditor's bank.
   Submitting reserves the funds in a SEPA clearing account (and is refused when the balance does not cover them),
-  settling moves them out of our books, and rejecting reverses the reservation.
+  settling moves them out of our books, rejecting reverses the reservation, and a return brings the money back.
 - **Idempotency.** Creating a transfer carries an idempotency key, which the form keeps until the transfer exists:
   sending it twice, or retrying after a failure, never creates a second transfer.
 - **pain.001.001.09 export.** Submitted transfers of one account are exported in one batch, validated against the
@@ -44,7 +45,8 @@ The ledger is a SQLite file in your application data folder: `%APPDATA%\SEPA Led
   schema: each booked entry is matched against the sent transfers by end-to-end id, amount, currency, creditor account
   and date, and the screen proposes what to settle, names every mismatch and says why an entry matches nothing. It
   only proposes: you settle each match yourself, after a confirmation that names the transfer, its creditor and the
-  bank entry, recorded in the audit log with the bank entry it came from.
+  bank entry, recorded in the audit log with the bank entry it came from. Returned payments are recognised and proposed
+  the same way ([ADR 14](docs/adr/0014-discarded-drafts-and-returns.md)).
   Importing the same file again changes nothing ([ADR 13](docs/adr/0013-camt053-import-and-reconciliation.md)).
 - **SEPA rules.** Names, references and remittance information use the SEPA character set and lengths; transfers that
   involve a bank outside the European Economic Area require the parties' structured postal addresses.
@@ -221,6 +223,8 @@ stateDiagram-v2
     SENT --> SETTLED: settle / SEPA clearing → external
     SUBMITTED --> REJECTED: reject / reversal of the reservation
     SENT --> REJECTED: reject / reversal of the reservation
+    DRAFT --> DISCARDED: discard
+    SETTLED --> RETURNED: return / external → debtor
 ```
 
 **pain.001.001.09.** The current version of the ISO 20022 customer credit transfer initiation that the EPC rulebooks
@@ -278,20 +282,20 @@ self-checks each packaged application and attaches the installers to the release
 
 ## Quality
 
-- **606 tests**, test-first, one behaviour at a time:
-  - `domain` (144): unit and property-based tests (kotest-property) for money arithmetic, IBAN check digits (any
+- **635 tests**, test-first, one behaviour at a time:
+  - `domain` (151): unit and property-based tests (kotest-property) for money arithmetic, IBAN check digits (any
     single mistyped digit or swap of adjacent characters is caught), the ledger invariant and the reconciliation of
     bank statements;
-  - `application` (164): use-case and query tests on in-memory adapters and a fake language model, including a property-based test that runs
+  - `application` (176): use-case and query tests on in-memory adapters and a fake language model, including a property-based test that runs
     random sequences of commands and checks that the ledger always balances, no account is overdrawn and idempotency
     keys are never used twice;
-  - `infrastructure` (108): the same repository contract on a temporary SQLite file, the schema's own defences through
+  - `infrastructure` (114): the same repository contract on a temporary SQLite file, the schema's own defences through
     raw SQL, two openers of one file writing at once (as the window and the MCP server do), the use cases end to end on SQLite, the file writer, pain.001 documents against the official XSD,
     including random batches, camt.053 statements read and refused (schema, DOCTYPE, batches, amounts), and the language model adapters against a local stub HTTP server (request shape,
     headers, timeouts, refused keys, rate limits, malformed answers), so no network or API key is needed;
   - `mcp-server` (56): every tool on the in-memory application (arguments, typed errors, idempotent drafts, the audit
     actor) and the protocol itself over pipes, with a small JSON-RPC client that does not use the SDK;
-  - `app` (117): view models, the wiring on a real SQLite file with a real pain.001 export, the real program started
+  - `app` (121): view models, the wiring on a real SQLite file with a real pain.001 export, the real program started
     with `--mcp` and driven over stdio while the test writes to the same database, and Compose UI tests of the
     main flows (open an account, create and submit a transfer, export and deliver a batch, settle and reject, load the
     demo data, export the audit log, configure the assistant, explain a rejection, fill in a transfer from an
@@ -321,6 +325,7 @@ self-checks each packaged application and attaches the installers to the release
 11. [An optional, provider-neutral assistant that only suggests](docs/adr/0011-optional-provider-neutral-assistant.md)
 12. [An MCP server as a second way in, with no tool that moves money](docs/adr/0012-mcp-server-driving-adapter.md)
 13. [camt.053 bank statements: import, and a reconciliation that only proposes](docs/adr/0013-camt053-import-and-reconciliation.md)
+14. [Discarded drafts and returned transfers](docs/adr/0014-discarded-drafts-and-returns.md)
 
 See also the [design](docs/DESIGN.md), the [glossary](docs/GLOSSARY.md) and the [changelog](CHANGELOG.md).
 
@@ -333,7 +338,7 @@ finding, and what was left for the human review: [docs/case-study/camt053-with-a
 
 ## Roadmap
 
-- **Bank statements**: returns (a credit that reverses a settled transfer), comparing the bank's closing balance with
+- **Bank statements**: returns from which the bank takes a fee, comparing the bank's closing balance with
   the ledger, several statements per file, and matching entries without an end-to-end id.
 - **pain.002**: import payment status reports, rejecting transfers with the bank's reason code.
 - **pain.008**: SEPA Direct Debit, the other side of SEPA payments.

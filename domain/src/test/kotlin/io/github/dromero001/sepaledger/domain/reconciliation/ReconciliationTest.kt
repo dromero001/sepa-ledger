@@ -10,9 +10,11 @@ import io.github.dromero001.sepaledger.domain.account.partyName
 import io.github.dromero001.sepaledger.domain.money.Money
 import io.github.dromero001.sepaledger.domain.money.eur
 import io.github.dromero001.sepaledger.domain.propertyTest
+import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal.AlreadyReturned
 import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal.AlreadySettled
 import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal.Match
 import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal.Mismatch
+import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal.ReturnToRecord
 import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationProposal.Unmatched
 import io.github.dromero001.sepaledger.domain.sepa.EndToEndId
 import io.github.dromero001.sepaledger.domain.shouldSucceed
@@ -379,7 +381,7 @@ class ReconciliationTest {
                         when (it) {
                             is Match -> it.transfer
                             is AlreadySettled -> it.transfer
-                            is Mismatch, is Unmatched -> null
+                            is Mismatch, is Unmatched, is ReturnToRecord, is AlreadyReturned -> null
                         }
                     }
                 proposed.map { it.id }.distinct() shouldBe proposed.map { it.id }
@@ -408,5 +410,123 @@ class ReconciliationTest {
 
         reconcile(listOf(entry, entry), listOf(settled, twin), history) shouldBe
             listOf(AlreadySettled(entry, settled), Match(entry, twin))
+    }
+
+    private fun returned(
+        endToEndId: String? = "BB-2026-031",
+        amount: Money = eur("2400.00"),
+        code: String? = "AC04",
+        bookingDate: LocalDate? = executionDate.plusDays(2),
+    ) = entry(endToEndId, amount, EntryDirection.CREDIT, bookingDate = bookingDate).copy(returned = BankReturn(code))
+
+    private fun Transfer.settled() = settle().shouldSucceed()
+
+    private fun Transfer.givenBack() = returnFunds(RejectReason.CLOSED_ACCOUNT_NUMBER).shouldSucceed()
+
+    @Test
+    fun `a return of a settled transfer is proposed with the bank's reason, if we know its code`() {
+        val settled = transfer().settled()
+        listOf("AC04" to RejectReason.CLOSED_ACCOUNT_NUMBER, "FOCR" to null, null to null).forEach { (code, reason) ->
+            val entry = returned(code = code)
+
+            reconcile(listOf(entry), listOf(settled)) shouldBe listOf(ReturnToRecord(entry, settled, reason))
+        }
+    }
+
+    @Test
+    fun `money in that is not a return stays unmatched, even with the end-to-end id of a settled transfer`() {
+        val entry = returned().copy(returned = null)
+
+        reconcile(listOf(entry), listOf(transfer().settled())) shouldBe listOf(Unmatched(entry, UnmatchedReason.CREDIT))
+    }
+
+    @Test
+    fun `one statement can show both the payment of a transfer and its return`() {
+        val settled = transfer().settled()
+        val payment = entry()
+
+        reconcile(listOf(returned(), payment), listOf(settled)) shouldBe
+            listOf(
+                ReturnToRecord(returned(), settled, RejectReason.CLOSED_ACCOUNT_NUMBER),
+                AlreadySettled(payment, settled),
+            )
+        val back = settled.givenBack()
+        reconcile(listOf(returned(), payment), listOf(back)) shouldBe
+            listOf(AlreadyReturned(returned(), back), AlreadySettled(payment, back))
+    }
+
+    @Test
+    fun `a return that disagrees, or of a transfer that was never settled, names each difference`() {
+        val sent = transfer()
+        val less = returned(amount = eur("2395.00"), bookingDate = null)
+
+        reconcile(listOf(less), listOf(sent)) shouldBe
+            listOf(
+                Mismatch(
+                    less,
+                    sent,
+                    listOf(
+                        Difference.Amount(eur("2395.00"), eur("2400.00")),
+                        Difference.NoBookingDate,
+                        Difference.NotSettled(TransferStatus.SENT),
+                    ),
+                ),
+            )
+        reconcile(listOf(returned("OTHER")), listOf(sent)) shouldBe
+            listOf(Unmatched(returned("OTHER"), UnmatchedReason.NO_TRANSFER))
+        reconcile(listOf(returned("NOTPROVIDED")), listOf(sent)) shouldBe
+            listOf(Unmatched(returned("NOTPROVIDED"), UnmatchedReason.CREDIT))
+    }
+
+    @Test
+    fun `a return booked before the transfer was sent is a mismatch, and on the same day it is not`() {
+        val settled = transfer().settled()
+        val sentOn = LocalDate.of(2026, 12, 20)
+        val history = TransferHistory(sentOn = mapOf(settled.id to sentOn))
+        val early = returned(bookingDate = sentOn.minusDays(1))
+        val sameDay = returned(bookingDate = sentOn)
+
+        reconcile(listOf(early), listOf(settled), history) shouldBe
+            listOf(Mismatch(early, settled, listOf(Difference.BookedBeforeSent(sentOn.minusDays(1), sentOn))))
+        reconcile(listOf(sameDay), listOf(settled), history) shouldBe
+            listOf(ReturnToRecord(sameDay, settled, RejectReason.CLOSED_ACCOUNT_NUMBER))
+    }
+
+    @Test
+    fun `twins are returned one by one, and each return keeps its own entry`() {
+        val first = transfer().settled()
+        val second = transfer().settled()
+        val entry = returned().copy(servicerReference = "R-1")
+        val other = returned().copy(servicerReference = "R-2")
+
+        reconcile(listOf(entry, other), listOf(first, second)) shouldBe
+            listOf(
+                ReturnToRecord(entry, first, RejectReason.CLOSED_ACCOUNT_NUMBER),
+                ReturnToRecord(other, second, RejectReason.CLOSED_ACCOUNT_NUMBER),
+            )
+
+        // the second one was recorded from the first entry: the other entry is for the first transfer
+        val back = second.givenBack()
+        val history =
+            TransferHistory(
+                returnedFrom = mapOf(back.id to BankEntryReference(statementId, 1)),
+                returnReferences = mapOf(back.id to "R-1"),
+            )
+        reconcile(listOf(entry, other), listOf(first, back), history) shouldBe
+            listOf(AlreadyReturned(entry, back), ReturnToRecord(other, first, RejectReason.CLOSED_ACCOUNT_NUMBER))
+    }
+
+    @Test
+    fun `the same return in another statement is already recorded, and a second one is a mismatch`() {
+        val back = transfer().settled().givenBack()
+        val daily = BankEntryReference(BankStatementId.parse("DAILY").shouldSucceed(), 3)
+        val history =
+            TransferHistory(returnedFrom = mapOf(back.id to daily), returnReferences = mapOf(back.id to "R-1"))
+        val same = returned().copy(servicerReference = "R-1")
+        val another = returned().copy(servicerReference = "R-2")
+
+        reconcile(listOf(same), listOf(back), history) shouldBe listOf(AlreadyReturned(same, back))
+        reconcile(listOf(another), listOf(back), history) shouldBe
+            listOf(Mismatch(another, back, listOf(Difference.ReturnedFromAnotherEntry(daily))))
     }
 }

@@ -31,6 +31,7 @@ class TestApplication(
     val paymentMessages = persistence.paymentMessages
     val bankStatements = persistence.bankStatements
     val settlements = persistence.settlements
+    val returns = persistence.returns
     val ids = SequentialIdGenerator()
     val paymentFileRenderer = RecordingPaymentFileRenderer()
     val paymentFiles = InMemoryPaymentFileWriter()
@@ -56,11 +57,14 @@ class TestApplication(
             commands,
         )
     val deliverPaymentFile = DeliverPaymentFileUseCase(paymentMessages, transfers, paymentFiles, clock, commands)
-    private val reconciler = StatementReconciler(counterparties, transfers, settlements, paymentMessages, clock)
+    private val reconciler =
+        StatementReconciler(counterparties, transfers, settlements, returns, paymentMessages, clock)
     private val evidence =
         SettlementEvidence(transactions, transfers, accounts, bankStatements, bankStatementReader, reconciler)
     val settleTransfer = SettleTransferUseCase(transfers, ledger, evidence, settlements, ids, clock, commands)
     val rejectTransfer = RejectTransferUseCase(transfers, ledger, ids, clock, commands)
+    val discardDraft = DiscardDraftUseCase(transfers, commands)
+    val returnTransfer = ReturnTransferUseCase(transfers, ledger, evidence, returns, ids, clock, commands)
     val importBankStatement =
         ImportBankStatementUseCase(
             bankStatementReader,
@@ -105,6 +109,8 @@ class TestApplication(
                 exportBatch,
                 settleTransfer,
                 rejectTransfer,
+                discardDraft,
+                returnTransfer,
             ),
             clock,
         )

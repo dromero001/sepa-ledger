@@ -167,7 +167,8 @@ fun StatusBadge(
             TransferStatus.SUBMITTED -> scheme.primaryContainer to scheme.onPrimaryContainer
             TransferStatus.SENT -> scheme.tertiaryContainer to scheme.onTertiaryContainer
             TransferStatus.SETTLED -> scheme.secondaryContainer to scheme.onSecondaryContainer
-            TransferStatus.REJECTED -> scheme.errorContainer to scheme.onErrorContainer
+            TransferStatus.REJECTED, TransferStatus.RETURNED -> scheme.errorContainer to scheme.onErrorContainer
+            TransferStatus.DISCARDED -> scheme.surfaceVariant to scheme.onSurfaceVariant
         }
     Badge(status.label, container, content, modifier.width(96.dp))
 }

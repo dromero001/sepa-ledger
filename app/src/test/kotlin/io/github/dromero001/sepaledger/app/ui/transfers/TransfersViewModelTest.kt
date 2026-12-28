@@ -2,8 +2,10 @@ package io.github.dromero001.sepaledger.app.ui.transfers
 
 import io.github.dromero001.sepaledger.app.ViewModelTest
 import io.github.dromero001.sepaledger.application.PaymentDocument
+import io.github.dromero001.sepaledger.application.SettleTransfer
 import io.github.dromero001.sepaledger.application.createTransfer
 import io.github.dromero001.sepaledger.domain.money.eur
+import io.github.dromero001.sepaledger.domain.shouldSucceed
 import io.github.dromero001.sepaledger.domain.transfer.RejectReason
 import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -202,5 +204,40 @@ class TransfersViewModelTest : ViewModelTest() {
 
         viewModel.state.value.rejecting
             .shouldBeNull()
+    }
+
+    @Test
+    fun `discards a draft once the user confirms, and not when cancelled`() {
+        val draft = app.createTransfer.execute(createTransfer(debtor.id, creditor.id)).shouldSucceed()
+        viewModel.refresh()
+
+        viewModel.startDiscarding(draft.id)
+        viewModel.cancelDiscarding()
+        viewModel.confirmDiscarding()
+        statuses shouldBe listOf(TransferStatus.DRAFT)
+
+        viewModel.startDiscarding(draft.id)
+        viewModel.confirmDiscarding()
+        statuses shouldBe listOf(TransferStatus.DISCARDED)
+        lastNotice shouldBe "Discarded the draft of 100.00 EUR to Northwind Traders"
+    }
+
+    @Test
+    fun `records the return of a settled transfer with the reason the user picks`() {
+        val sent = app.givenSentTransfer(debtor, creditor)
+        app.settleTransfer.execute(SettleTransfer(sent.id)).shouldSucceed()
+        viewModel.refresh()
+
+        viewModel.startReturning(sent.id)
+        viewModel.cancelReturning()
+        viewModel.recordReturn(RejectReason.CLOSED_ACCOUNT_NUMBER)
+        statuses shouldBe listOf(TransferStatus.SETTLED)
+
+        viewModel.startReturning(sent.id)
+        viewModel.recordReturn(RejectReason.CLOSED_ACCOUNT_NUMBER)
+        statuses shouldBe listOf(TransferStatus.RETURNED)
+        lastNotice shouldBe
+            "Recorded the return of 100.00 EUR from Northwind Traders (AC04 Account closed); " +
+            "the funds are back in the account"
     }
 }

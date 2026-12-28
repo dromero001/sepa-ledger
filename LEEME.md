@@ -29,7 +29,8 @@ El libro se guarda en un fichero SQLite en la carpeta de datos de la aplicación
   corrigen con asientos de anulación.
 - **Transferencias SEPA**: `DRAFT → SUBMITTED → SENT → SETTLED`, o `REJECTED` con un código de motivo ISO 20022. Al
   enviarla se reservan los fondos en una cuenta puente SEPA (se rechaza si no hay saldo), al liquidarla salen de
-  nuestros libros y al rechazarla se anula la reserva.
+  nuestros libros y al rechazarla se anula la reserva. Un borrador se puede descartar, y si el banco devuelve una
+  transferencia ya liquidada, se anota con su motivo y el dinero vuelve a la cuenta.
 - **Idempotencia**: crear una transferencia lleva una clave que el formulario conserva hasta que la transferencia
   existe; repetir el envío o reintentarlo tras un fallo nunca crea una segunda.
 - **Exportación pain.001.001.09**, validada contra el XSD oficial y guardada en la misma transacción que marca las
@@ -40,7 +41,7 @@ El libro se guarda en un fichero SQLite en la carpeta de datos de la aplicación
   extremo, importe, divisa, cuenta del acreedor y fecha, y la pantalla propone qué liquidar, nombra cada discrepancia y
   explica por qué un apunte no casa con nada. Solo propone: cada liquidación la confirma el usuario en un diálogo que nombra la transferencia, el acreedor y el
   apunte del banco, y queda auditada con el
-  apunte del banco del que viene. Importar dos veces el mismo fichero no cambia nada.
+  apunte del banco del que viene. Las devoluciones se reconocen y se proponen igual. Importar dos veces el mismo fichero no cambia nada.
 - **Reglas SEPA**: juego de caracteres y longitudes SEPA; las transferencias con un banco de fuera del Espacio
   Económico Europeo exigen la dirección postal estructurada de las partes (Reglamento UE 2023/1113).
 - **Registro de auditoría** de cada orden (quién, cuándo, qué y con qué resultado, también las rechazadas y las que
@@ -134,7 +135,7 @@ el [glosario](docs/GLOSSARY.md).
 ./gradlew packageDistributionForCurrentOS  # instalador del sistema actual (msi, dmg o deb)
 ```
 
-`check` ejecuta 606 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite
+`check` ejecuta 635 pruebas: unitarias y de propiedades (kotest-property), de casos de uso, de integración con SQLite
 (también con dos procesos escribiendo a la vez en el mismo fichero), de validación contra los XSD (pain.001 y camt.053), de los adaptadores de
 modelos contra un servidor HTTP local de pega (sin red ni clave), del servidor MCP (sus herramientas y el protocolo por
 la entrada y salida estándar), de *view models*, de interfaz con Compose (sin pantalla) y de arquitectura. La cobertura
@@ -153,8 +154,8 @@ revisión humana antes de fusionar.
 
 ## Hoja de ruta
 
-Para los extractos bancarios: devoluciones, comparar el saldo final del banco con el del libro, varios extractos por
-fichero y casar apuntes sin referencia de extremo a extremo. Además, pain.002 (informes de estado), pain.008 (adeudos directos SEPA) y, para el
+Para los extractos bancarios: devoluciones de las que el banco descuenta una comisión, comparar el saldo final del
+banco con el del libro, varios extractos por fichero y casar apuntes sin referencia de extremo a extremo. Además, pain.002 (informes de estado), pain.008 (adeudos directos SEPA) y, para el
 asistente, guardar la clave en el llavero del sistema y responder preguntas sobre el libro con consultas de solo
 lectura.
 

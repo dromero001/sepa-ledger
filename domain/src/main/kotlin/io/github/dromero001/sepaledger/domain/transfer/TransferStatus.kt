@@ -4,13 +4,14 @@ package io.github.dromero001.sepaledger.domain.transfer
  * The life cycle of an outgoing SEPA credit transfer:
  *
  * ```
- * DRAFT -> SUBMITTED -> SENT -> SETTLED
- *              \          \
- *               +----------+--> REJECTED (with an ISO 20022 reason code)
+ * DRAFT -> SUBMITTED -> SENT -> SETTLED -> RETURNED (with an ISO 20022 reason code)
+ *   \          \          \
+ *    \          +----------+--> REJECTED (with an ISO 20022 reason code)
+ *     +--> DISCARDED
  * ```
  */
 enum class TransferStatus {
-    /** Created and editable; no money has moved. */
+    /** Created; no money has moved. */
     DRAFT,
 
     /** Approved: the funds are reserved in SEPA clearing, waiting to be exported. */
@@ -24,17 +25,28 @@ enum class TransferStatus {
 
     /** Refused by the bank or cancelled before it was sent; the reserved funds are back in the account. */
     REJECTED,
+
+    /** A draft that will never be submitted; no money ever moved. */
+    DISCARDED,
+
+    /** Sent back by the creditor's bank after it was settled; the money is in the account again. */
+    RETURNED,
     ;
 
     val holdsReservedFunds: Boolean get() = this == SUBMITTED || this == SENT
 
-    val isFinal: Boolean get() = this == SETTLED || this == REJECTED
+    /** The bank executed it, whatever happened afterwards. */
+    val wasSettled: Boolean get() = this == SETTLED || this == RETURNED
+
+    /** Nothing more can happen to it. A settled transfer can still be returned. */
+    val isFinal: Boolean get() = this == REJECTED || this == DISCARDED || this == RETURNED
 
     fun canBecome(next: TransferStatus): Boolean =
         when (this) {
-            DRAFT -> next == SUBMITTED
+            DRAFT -> next == SUBMITTED || next == DISCARDED
             SUBMITTED -> next == SENT || next == REJECTED
             SENT -> next == SETTLED || next == REJECTED
-            SETTLED, REJECTED -> false
+            SETTLED -> next == RETURNED
+            REJECTED, DISCARDED, RETURNED -> false
         }
 }

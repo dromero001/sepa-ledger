@@ -12,6 +12,7 @@ import io.github.dromero001.sepaledger.application.port.PaymentFileRenderer
 import io.github.dromero001.sepaledger.application.port.PaymentFileWriter
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
 import io.github.dromero001.sepaledger.application.port.ReportWriter
+import io.github.dromero001.sepaledger.application.port.ReturnRepository
 import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransactionRunner
 import io.github.dromero001.sepaledger.application.port.TransferRepository
@@ -50,6 +51,7 @@ interface Persistence {
     val paymentMessages: PaymentMessageRepository
     val bankStatements: BankStatementRepository
     val settlements: SettlementRepository
+    val returns: ReturnRepository
 }
 
 class InMemoryPersistence : Persistence {
@@ -62,6 +64,7 @@ class InMemoryPersistence : Persistence {
     override val paymentMessages = InMemoryPaymentMessageRepository()
     override val bankStatements = InMemoryBankStatementRepository()
     override val settlements = InMemorySettlementRepository()
+    override val returns = InMemoryReturnRepository()
 }
 
 class InMemoryAccountRepository : AccountRepository {
@@ -256,6 +259,27 @@ class InMemorySettlementRepository : SettlementRepository {
         accountId: AccountId,
         entry: BankEntryReference,
     ): TransferId? = byTransfer.entries.firstOrNull { it.value == (accountId to entry) }?.key
+}
+
+/** The same rules as the settlements, apart from them. */
+class InMemoryReturnRepository : ReturnRepository {
+    private val entries = InMemorySettlementRepository()
+
+    override fun add(
+        transferId: TransferId,
+        accountId: AccountId,
+        entry: BankEntryReference,
+        bankReference: String?,
+    ) = entries.add(transferId, accountId, entry, bankReference)
+
+    override fun findAll(): Map<TransferId, BankEntryReference> = entries.findAll()
+
+    override fun findBankReferences(): Map<TransferId, String> = entries.findBankReferences()
+
+    override fun transferReturnedFrom(
+        accountId: AccountId,
+        entry: BankEntryReference,
+    ): TransferId? = entries.transferSettledFrom(accountId, entry)
 }
 
 /**

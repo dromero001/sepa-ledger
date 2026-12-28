@@ -131,3 +131,26 @@ interface SettlementRepository {
         entry: BankEntryReference,
     ): TransferId?
 }
+
+/** Which bank entry each return was recorded from (ADR 13), with the same rules as [SettlementRepository]. */
+interface ReturnRepository {
+    fun add(
+        transferId: TransferId,
+        accountId: AccountId,
+        entry: BankEntryReference,
+        /** The bank's own reference for the entry, which other statements repeat. */
+        bankReference: String? = null,
+    )
+
+    /** Every transfer whose return was recorded from a bank entry, with that entry. */
+    fun findAll(): Map<TransferId, BankEntryReference>
+
+    /** The bank's own reference for the entry of each return that has one. */
+    fun findBankReferences(): Map<TransferId, String>
+
+    /** The transfer returned by [entry] of a statement of [accountId], if any. */
+    fun transferReturnedFrom(
+        accountId: AccountId,
+        entry: BankEntryReference,
+    ): TransferId?
+}

@@ -28,7 +28,7 @@ class AccountsViewModelTest : ViewModelTest() {
         viewModel.loadDemoData()
 
         viewModel.state.value.accounts shouldHaveSize 2
-        lastNotice shouldBe "Loaded 2 accounts, 4 counterparties and 8 transfers of demo data"
+        lastNotice shouldBe "Loaded 2 accounts, 4 counterparties and 10 transfers of demo data"
     }
 
     @Test

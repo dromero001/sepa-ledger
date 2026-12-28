@@ -3,6 +3,7 @@ package io.github.dromero001.sepaledger.infrastructure.iso20022
 import io.github.dromero001.sepaledger.domain.account.iban
 import io.github.dromero001.sepaledger.domain.money.eur
 import io.github.dromero001.sepaledger.domain.reconciliation.BankEntry
+import io.github.dromero001.sepaledger.domain.reconciliation.BankReturn
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
 import io.github.dromero001.sepaledger.domain.reconciliation.EntryDirection
 import io.github.dromero001.sepaledger.domain.shouldFail
@@ -280,5 +281,17 @@ class Camt053ReaderTest {
     @Test
     fun `refuses an encoding it does not know`() {
         refusal(document(prolog = """<?xml version="1.0" encoding="FOO"?>""")) shouldContain "FOO"
+    }
+
+    @Test
+    fun `reads that an entry is a return, with the bank's reason when it is a code`() {
+        fun withReturn(reason: String) =
+            entry(direction = "CRDT", details = transaction().replace("</TxDtls>", "<RtrInf>$reason</RtrInf></TxDtls>"))
+        val entries =
+            withReturn("<Rsn><Cd>AC04</Cd></Rsn>") + withReturn("<Rsn><Prtry>closed</Prtry></Rsn>") + withReturn("") +
+                entry(direction = "CRDT")
+
+        read(document(statement(entries = entries))).shouldSucceed().entries.map { it.returned } shouldBe
+            listOf(BankReturn("AC04"), BankReturn(null), BankReturn(null), null)
     }
 }

@@ -1,7 +1,9 @@
 package io.github.dromero001.sepaledger.infrastructure.persistence
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -208,5 +210,83 @@ class SqliteSchemaTest {
             "INSERT OR REPLACE INTO transfer_settlement (transfer_id, account_id, statement_id, entry_number) " +
                 "VALUES ('t1', 'a1', 'S1', 2)",
         ).forEach { statement -> refused(statement) shouldContain "already exists" }
+    }
+
+    @Test
+    fun `discards only drafts and returns only settled transfers, with a reason exactly when returned`() {
+        refused("UPDATE transfer SET status = 'RETURNED', return_reason = 'AC04' WHERE id = 't1'") shouldContain
+            "not allowed"
+        sql("UPDATE transfer SET status = 'SUBMITTED' WHERE id = 't1'")
+        refused("UPDATE transfer SET status = 'DISCARDED' WHERE id = 't1'") shouldContain "not allowed"
+        sql("UPDATE transfer SET status = 'SENT', message_id = 'M1' WHERE id = 't1'")
+        sql("UPDATE transfer SET status = 'SETTLED' WHERE id = 't1'")
+        refused("UPDATE transfer SET status = 'RETURNED' WHERE id = 't1'") shouldContain "CHECK"
+        refused("UPDATE transfer SET return_reason = 'AC04' WHERE id = 't1'") shouldContain "not allowed"
+        refused("UPDATE transfer SET status = 'RETURNED', return_reason = 'AC04', message_id = NULL WHERE id = 't1'")
+            .shouldContain("CHECK")
+        sql("UPDATE transfer SET status = 'RETURNED', return_reason = 'AC04' WHERE id = 't1'")
+        refused("UPDATE transfer SET status = 'SETTLED', return_reason = NULL WHERE id = 't1'") shouldContain
+            "not allowed"
+    }
+
+    @Test
+    fun `keeps the bank entry a return came from, for ever`() {
+        val insert = "INTO transfer_return (transfer_id, account_id, statement_id, entry_number) VALUES "
+        sql("INSERT $insert ('t1', 'a1', 'S1', 1)")
+
+        refused("UPDATE transfer_return SET entry_number = 2") shouldContain "returns are append-only"
+        refused("DELETE FROM transfer_return") shouldContain "returns are append-only"
+        refused("INSERT OR REPLACE $insert ('t1', 'a1', 'S1', 2)") shouldContain "already exists"
+    }
+
+    @Test
+    fun `a ledger of version 1_3 keeps its data and its rules, and gains the new endings`() {
+        val old = directory.resolve("old.db")
+        val url = "jdbc:sqlite:$old?foreign_keys=true"
+        Flyway
+            .configure()
+            .dataSource(url, null, null)
+            .locations("classpath:db/migration")
+            .target("4")
+            .load()
+            .migrate()
+        val transfer =
+            "INSERT INTO transfer (id, idempotency_key, debtor_account_id, counterparty_id, amount_minor, currency, " +
+                "end_to_end_id, requested_execution_date, created_at, status, message_id, reject_reason) VALUES "
+        val same = "'a1', 'c1', 100, 'EUR', 'E2E', '2026-12-21', '2026-12-19T10:00:00Z'"
+        DriverManager.getConnection(url).use { connection ->
+            connection.createStatement().use { statement ->
+                listOf(
+                    "INSERT INTO own_account (id, name, iban, bic) VALUES ('a1', 'Acme', 'ES91', 'B')",
+                    "INSERT INTO counterparty (id, name, iban) VALUES ('c1', 'Northwind', 'DE89')",
+                    "$transfer ('d', 'kd', $same, 'DRAFT', NULL, NULL)",
+                    "$transfer ('s', 'ks', $same, 'SETTLED', 'M1', NULL)",
+                    "$transfer ('r', 'kr', $same, 'REJECTED', NULL, 'AC04')",
+                ).forEach(statement::executeUpdate)
+            }
+        }
+        // a second program that already has the old ledger open, as the MCP server can
+        DriverManager.getConnection(url).use { other ->
+            fun value(query: String) =
+                other.createStatement().use {
+                    it.executeQuery(query).use { row ->
+                        row.next().let { row.getString(1) }
+                    }
+                }
+            value("SELECT count(*) FROM transfer") shouldBe "3"
+
+            SqlitePersistence.open(old)
+
+            value("PRAGMA integrity_check") shouldBe "ok"
+            value("SELECT group_concat(id || ':' || status) FROM (SELECT * FROM transfer ORDER BY id)") shouldBe
+                "d:DRAFT,r:REJECTED,s:SETTLED"
+            other.createStatement().use { it.executeUpdate("UPDATE transfer SET status = 'DISCARDED' WHERE id = 'd'") }
+            other.createStatement().use {
+                it.executeUpdate("UPDATE transfer SET status = 'RETURNED', return_reason = 'AC04' WHERE id = 's'")
+            }
+            shouldThrow<SQLException> {
+                other.createStatement().use { it.executeUpdate("$transfer ('x', 'kx', $same, 'LOST', NULL, NULL)") }
+            }.message.orEmpty() shouldContain "CHECK"
+        }
     }
 }

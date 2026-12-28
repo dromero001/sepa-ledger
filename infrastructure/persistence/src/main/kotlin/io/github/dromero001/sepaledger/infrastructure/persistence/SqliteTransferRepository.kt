@@ -26,8 +26,8 @@ class SqliteTransferRepository internal constructor(
             """
             INSERT INTO transfer (id, idempotency_key, debtor_account_id, counterparty_id, amount_minor, currency,
                                   end_to_end_id, remittance_information, requested_execution_date, created_at,
-                                  status, message_id, reject_reason)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  status, message_id, reject_reason, return_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             transfer.id.toString(),
             transfer.idempotencyKey.value,
@@ -42,6 +42,7 @@ class SqliteTransferRepository internal constructor(
             transfer.status.name,
             transfer.messageId?.value,
             transfer.rejectReason?.code,
+            transfer.returnReason?.code,
         )
     }
 
@@ -49,10 +50,11 @@ class SqliteTransferRepository internal constructor(
     override fun update(transfer: Transfer) {
         val updated =
             transactions.connection().update(
-                "UPDATE transfer SET status = ?, message_id = ?, reject_reason = ? WHERE id = ?",
+                "UPDATE transfer SET status = ?, message_id = ?, reject_reason = ?, return_reason = ? WHERE id = ?",
                 transfer.status.name,
                 transfer.messageId?.value,
                 transfer.rejectReason?.code,
+                transfer.returnReason?.code,
                 transfer.id.toString(),
             )
         check(updated == 1) { "Unknown transfer ${transfer.id}" }
@@ -87,12 +89,14 @@ class SqliteTransferRepository internal constructor(
             status = TransferStatus.valueOf(row.getString("status")),
             messageId = row.getString("message_id")?.let { MessageId.parse(it).orCorrupt("message_id") },
             rejectReason = row.getString("reject_reason")?.let { RejectReason.fromCode(it).orCorrupt("reject_reason") },
+            returnReason = row.getString("return_reason")?.let { RejectReason.fromCode(it).orCorrupt("return_reason") },
         )
 
     private companion object {
         const val SELECT =
             "SELECT id, idempotency_key, debtor_account_id, counterparty_id, amount_minor, currency, end_to_end_id, " +
-                "remittance_information, requested_execution_date, created_at, status, message_id, reject_reason " +
+                "remittance_information, requested_execution_date, created_at, status, message_id, reject_reason, " +
+                "return_reason " +
                 "FROM transfer"
     }
 }

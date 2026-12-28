@@ -192,4 +192,22 @@ class MainFlowsUiTest {
         }
         app.auditLog.findAll() shouldHaveSize 2
     }
+
+    @Test
+    fun `discards a draft after asking`() {
+        val debtor = app.givenAccount(openingBalance = eur("50.00"))
+        val creditor = app.givenCounterparty()
+        val draft = app.createTransfer.execute(createTransfer(debtor.id, creditor.id)).shouldSucceed()
+
+        runAppTest(app) {
+            onNodeWithTag("nav-Transfers").performClick()
+            onNodeWithTag("discard-INV-2026-0042").performClick()
+            onNodeWithTag("discard-confirmation").assertTextContains("no money has moved", substring = true)
+            onNodeWithTag("confirm-discard").performClick()
+
+            onNodeWithTag("notice").assertTextContains("Discarded the draft", substring = true)
+            onNodeWithTag("submit-INV-2026-0042").assertDoesNotExist()
+        }
+        app.transfers.findById(draft.id)?.status shouldBe TransferStatus.DISCARDED
+    }
 }

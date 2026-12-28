@@ -8,6 +8,7 @@ import io.github.dromero001.sepaledger.application.ConfigureAssistantUseCase
 import io.github.dromero001.sepaledger.application.CreateTransferUseCase
 import io.github.dromero001.sepaledger.application.DeliverPaymentFileUseCase
 import io.github.dromero001.sepaledger.application.DemoDataLoader
+import io.github.dromero001.sepaledger.application.DiscardDraftUseCase
 import io.github.dromero001.sepaledger.application.ExplainRejectionUseCase
 import io.github.dromero001.sepaledger.application.ExportAuditLogUseCase
 import io.github.dromero001.sepaledger.application.ExportPain001BatchUseCase
@@ -22,6 +23,7 @@ import io.github.dromero001.sepaledger.application.ListTransfersQuery
 import io.github.dromero001.sepaledger.application.OpenAccountUseCase
 import io.github.dromero001.sepaledger.application.ReconcileBankStatementQuery
 import io.github.dromero001.sepaledger.application.RejectTransferUseCase
+import io.github.dromero001.sepaledger.application.ReturnTransferUseCase
 import io.github.dromero001.sepaledger.application.SettleTransferUseCase
 import io.github.dromero001.sepaledger.application.SettlementEvidence
 import io.github.dromero001.sepaledger.application.StatementReconciler
@@ -91,6 +93,8 @@ class AppContainer private constructor(
                     commands,
                 )
             val rejectTransfer = RejectTransferUseCase(db.transfers, db.ledger, ids, clock, commands)
+            val discardDraft = DiscardDraftUseCase(db.transfers, commands)
+            val returnTransfer = statements.returnTransfer(ids)
             val demoUseCases =
                 DemoDataLoader.UseCases(
                     openAccount,
@@ -100,6 +104,8 @@ class AppContainer private constructor(
                     exportBatch,
                     settleTransfer,
                     rejectTransfer,
+                    discardDraft,
+                    returnTransfer,
                 )
             val services =
                 LedgerServices(
@@ -111,6 +117,8 @@ class AppContainer private constructor(
                     deliverPaymentFile = deliverPaymentFile(db, clock, commands),
                     settleTransfer = settleTransfer,
                     rejectTransfer = rejectTransfer,
+                    discardDraft = discardDraft,
+                    returnTransfer = returnTransfer,
                     exportAuditLog = ExportAuditLogUseCase(db.auditLog, FileReportWriter(), commands),
                     importBankStatement = statements.import,
                     listAccounts = ListAccountsQuery(db.transactions, db.accounts, db.ledger),
@@ -176,13 +184,13 @@ private class AssistantServices(
 
 /** Importing and reconciling camt.053 bank statements, read by the ISO 20022 adapter (ADR 13). */
 private class BankStatementServices(
-    db: SqlitePersistence,
-    clock: Clock,
-    commands: CommandExecutor,
+    private val db: SqlitePersistence,
+    private val clock: Clock,
+    private val commands: CommandExecutor,
 ) {
     private val reader = Camt053Reader(Camt053Schema.load())
     private val reconciler =
-        StatementReconciler(db.counterparties, db.transfers, db.settlements, db.paymentMessages, clock)
+        StatementReconciler(db.counterparties, db.transfers, db.settlements, db.returns, db.paymentMessages, clock)
     val evidence =
         SettlementEvidence(db.transactions, db.transfers, db.accounts, db.bankStatements, reader, reconciler)
     val import =
@@ -194,6 +202,10 @@ private class BankStatementServices(
             clock,
             commands,
         )
+
+    fun returnTransfer(ids: RandomIdGenerator) =
+        ReturnTransferUseCase(db.transfers, db.ledger, evidence, db.returns, ids, clock, commands)
+
     val list = ListBankStatementsQuery(db.transactions, db.accounts, db.bankStatements)
     val reconcile =
         ReconcileBankStatementQuery(

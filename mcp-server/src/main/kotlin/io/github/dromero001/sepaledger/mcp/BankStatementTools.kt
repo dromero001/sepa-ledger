@@ -51,6 +51,7 @@ internal class BankStatementTools(
             description =
                 "Shows what reconciliation proposes for each entry of an imported bank statement: MATCH (it agrees " +
                     "with a sent transfer, which a person can settle in the desktop application), ALREADY_SETTLED, " +
+                    "RETURN (the bank gives back a settled transfer, which a person can record), ALREADY_RETURNED, " +
                     "MISMATCH (a transfer has its end-to-end id but disagrees; each difference is named) or " +
                     "UNMATCHED (with the reason). It settles nothing and changes nothing. $UNTRUSTED",
             parameters =
@@ -104,6 +105,19 @@ private fun ReconciliationProposal.toJson(): JsonObject =
                 put("proposal", "ALREADY_SETTLED")
                 put("transfer_id", proposal.transfer.id.toString())
                 put("explanation", "The transfer is already settled")
+            }
+
+            is ReconciliationProposal.ReturnToRecord -> {
+                put("proposal", "RETURN")
+                put("transfer_id", proposal.transfer.id.toString())
+                proposal.reason?.let { put("reason", it.toJson()) }
+                put("explanation", "A person can record this return in the SEPA Ledger desktop application")
+            }
+
+            is ReconciliationProposal.AlreadyReturned -> {
+                put("proposal", "ALREADY_RETURNED")
+                put("transfer_id", proposal.transfer.id.toString())
+                put("explanation", "The return of the transfer is already recorded")
             }
 
             is ReconciliationProposal.Mismatch -> {

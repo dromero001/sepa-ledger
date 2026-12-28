@@ -6,12 +6,16 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.dromero001.sepaledger.application.SettleTransfer
 import io.github.dromero001.sepaledger.application.TestApplication
 import io.github.dromero001.sepaledger.application.bankEntry
 import io.github.dromero001.sepaledger.domain.money.eur
+import io.github.dromero001.sepaledger.domain.reconciliation.BankReturn
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatement
 import io.github.dromero001.sepaledger.domain.reconciliation.BankStatementId
+import io.github.dromero001.sepaledger.domain.reconciliation.EntryDirection
 import io.github.dromero001.sepaledger.domain.shouldSucceed
+import io.github.dromero001.sepaledger.domain.transfer.RejectReason
 import io.github.dromero001.sepaledger.domain.transfer.TransferStatus
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -73,5 +77,47 @@ class BankStatementsUiTest {
         }
         app.transfers.findById(sent.id)?.status shouldBe TransferStatus.SETTLED
         app.transfers.findById(other.id)?.status shouldBe TransferStatus.SENT
+    }
+
+    @Test
+    fun `records a return from the statement that shows it, with the bank's reason already chosen`() {
+        val debtor = app.givenAccount(openingBalance = eur("5000.00"))
+        val creditor = app.givenCounterparty()
+        val sent = app.givenSentTransfer(debtor, creditor, amount = eur("300.00"))
+        app.settleTransfer.execute(SettleTransfer(sent.id)).shouldSucceed()
+        val content = "<Document>STMT-9</Document>".toByteArray()
+        app.bankStatementReader.willRead(
+            content,
+            BankStatement(
+                id = BankStatementId.parse("STMT-9").shouldSucceed(),
+                messageId = "MSG-9",
+                createdAt = Instant.parse("2026-12-23T18:00:00Z"),
+                accountIban = debtor.iban,
+                entries =
+                    listOf(
+                        bankEntry(sent, creditor).copy(
+                            direction = EntryDirection.CREDIT,
+                            returned = BankReturn("AC04"),
+                        ),
+                    ),
+            ),
+        )
+        val file = folder.resolve("returns.xml").also { it.writeBytes(content) }
+
+        runAppTest(app, dialogs = FakeFileDialogs(openFile = file)) {
+            onNodeWithTag("nav-Bank statements").performClick()
+            onNodeWithTag("import-statement").performClick()
+            onNodeWithTag("notice").assertTextContains("1 return to record", substring = true)
+            onNodeWithTag("return-0").performClick()
+            onNodeWithText("As booked in statement STMT-9, entry 1.").assertExists()
+            onNodeWithTag("confirm-return").performClick()
+
+            onNodeWithTag("notice").assertTextContains("Recorded the return of 300.00 EUR", substring = true)
+            onNodeWithText("Already returned").assertExists()
+        }
+        val returned = app.transfers.findById(sent.id)
+        returned?.status shouldBe TransferStatus.RETURNED
+        returned?.returnReason shouldBe RejectReason.CLOSED_ACCOUNT_NUMBER
+        app.returns.findAll().keys shouldBe setOf(sent.id)
     }
 }

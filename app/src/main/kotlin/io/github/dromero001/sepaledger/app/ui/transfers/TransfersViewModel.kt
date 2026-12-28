@@ -6,9 +6,11 @@ import io.github.dromero001.sepaledger.app.ui.common.ViewModel
 import io.github.dromero001.sepaledger.app.ui.common.Worker
 import io.github.dromero001.sepaledger.app.ui.common.display
 import io.github.dromero001.sepaledger.application.DeliverPaymentFile
+import io.github.dromero001.sepaledger.application.DiscardDraft
 import io.github.dromero001.sepaledger.application.ExportPain001Batch
 import io.github.dromero001.sepaledger.application.PaymentMessage
 import io.github.dromero001.sepaledger.application.RejectTransfer
+import io.github.dromero001.sepaledger.application.ReturnTransfer
 import io.github.dromero001.sepaledger.application.SettleTransfer
 import io.github.dromero001.sepaledger.application.SubmitTransfer
 import io.github.dromero001.sepaledger.application.TransferOverview
@@ -34,14 +36,18 @@ data class TransfersState(
     val rejecting: TransferOverview? = null,
     /** The transfer the user asked to mark settled, until they confirm or cancel. */
     val settling: TransferOverview? = null,
+    /** The draft the user asked to discard, until they confirm or cancel. */
+    val discarding: TransferOverview? = null,
+    /** The settled transfer whose return is being recorded, until its reason is chosen. */
+    val returning: TransferOverview? = null,
     val loaded: Boolean = false,
 )
 
 /**
- * The transfers screen: the list with its status filter, the actions of the life cycle (submit, export, settle,
- * reject), and the exported payment files, which can be delivered again.
+ * The transfers screen: the list with its status filter, the actions of the life cycle (submit, discard, export,
+ * settle, reject, return), and the exported payment files, which can be delivered again.
  */
-@Suppress("TooManyFunctions") // One public function per action of the screen, two of them asking for confirmation.
+@Suppress("TooManyFunctions") // One public function per action of the screen, some of them asking for confirmation.
 class TransfersViewModel(
     private val services: LedgerServices,
     worker: Worker,
@@ -111,6 +117,36 @@ class TransfersViewModel(
         act(overview.transfer.id) {
             services.rejectTransfer.execute(RejectTransfer(overview.transfer.id, reason)).report {
                 "Rejected the transfer of ${overview.amount()} to ${overview.creditor.name} " +
+                    "(${reason.code} ${reason.description}); the funds are back in the account"
+            }
+        }
+    }
+
+    fun startDiscarding(id: TransferId) = mutableState.update { it.copy(discarding = overviewOf(id)) }
+
+    fun cancelDiscarding() = mutableState.update { it.copy(discarding = null) }
+
+    fun confirmDiscarding() {
+        val overview = mutableState.value.discarding ?: return
+        cancelDiscarding()
+        act(overview.transfer.id) {
+            services.discardDraft.execute(DiscardDraft(overview.transfer.id)).report {
+                "Discarded the draft of ${overview.amount()} to ${overview.creditor.name}"
+            }
+        }
+    }
+
+    fun startReturning(id: TransferId) = mutableState.update { it.copy(returning = overviewOf(id)) }
+
+    fun cancelReturning() = mutableState.update { it.copy(returning = null) }
+
+    /** Records that the bank sent the transfer back; from a bank statement it is recorded with its entry instead. */
+    fun recordReturn(reason: RejectReason) {
+        val overview = mutableState.value.returning ?: return
+        cancelReturning()
+        act(overview.transfer.id) {
+            services.returnTransfer.execute(ReturnTransfer(overview.transfer.id, reason)).report {
+                "Recorded the return of ${overview.amount()} from ${overview.creditor.name} " +
                     "(${reason.code} ${reason.description}); the funds are back in the account"
             }
         }

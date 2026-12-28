@@ -6,6 +6,7 @@ import io.github.dromero001.sepaledger.application.port.BankStatementRepository
 import io.github.dromero001.sepaledger.application.port.CounterpartyRepository
 import io.github.dromero001.sepaledger.application.port.LedgerRepository
 import io.github.dromero001.sepaledger.application.port.PaymentMessageRepository
+import io.github.dromero001.sepaledger.application.port.ReturnRepository
 import io.github.dromero001.sepaledger.application.port.SettlementRepository
 import io.github.dromero001.sepaledger.application.port.TransactionRunner
 import io.github.dromero001.sepaledger.application.port.TransferRepository
@@ -37,6 +38,7 @@ class SqlitePersistence private constructor(
     val paymentMessages: PaymentMessageRepository = SqlitePaymentMessageRepository(jdbcTransactions)
     val bankStatements: BankStatementRepository = SqliteBankStatementRepository(jdbcTransactions)
     val settlements: SettlementRepository = SqliteSettlementRepository(jdbcTransactions)
+    val returns: ReturnRepository = SqliteReturnRepository(jdbcTransactions)
 
     companion object {
         private const val BUSY_TIMEOUT_MILLIS = 5_000

@@ -6,6 +6,7 @@ import io.github.dromero001.sepaledger.application.ConfigureAssistantUseCase
 import io.github.dromero001.sepaledger.application.CreateTransferUseCase
 import io.github.dromero001.sepaledger.application.DeliverPaymentFileUseCase
 import io.github.dromero001.sepaledger.application.DemoDataLoader
+import io.github.dromero001.sepaledger.application.DiscardDraftUseCase
 import io.github.dromero001.sepaledger.application.ExplainRejectionUseCase
 import io.github.dromero001.sepaledger.application.ExportAuditLogUseCase
 import io.github.dromero001.sepaledger.application.ExportPain001BatchUseCase
@@ -20,6 +21,7 @@ import io.github.dromero001.sepaledger.application.ListTransfersQuery
 import io.github.dromero001.sepaledger.application.OpenAccountUseCase
 import io.github.dromero001.sepaledger.application.ReconcileBankStatementQuery
 import io.github.dromero001.sepaledger.application.RejectTransferUseCase
+import io.github.dromero001.sepaledger.application.ReturnTransferUseCase
 import io.github.dromero001.sepaledger.application.SettleTransferUseCase
 import io.github.dromero001.sepaledger.application.SubmitTransferUseCase
 import io.github.dromero001.sepaledger.application.SuggestTransferUseCase
@@ -39,6 +41,8 @@ class LedgerServices(
     val deliverPaymentFile: DeliverPaymentFileUseCase,
     val settleTransfer: SettleTransferUseCase,
     val rejectTransfer: RejectTransferUseCase,
+    val discardDraft: DiscardDraftUseCase,
+    val returnTransfer: ReturnTransferUseCase,
     val exportAuditLog: ExportAuditLogUseCase,
     val importBankStatement: ImportBankStatementUseCase,
     val listAccounts: ListAccountsQuery,

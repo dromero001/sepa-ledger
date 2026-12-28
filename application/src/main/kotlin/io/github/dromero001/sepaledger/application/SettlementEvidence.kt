@@ -11,7 +11,7 @@ import io.github.dromero001.sepaledger.domain.reconciliation.ReconciliationPropo
 import io.github.dromero001.sepaledger.domain.transfer.Transfer
 import io.github.dromero001.sepaledger.domain.transfer.TransferId
 
-/** The imported bank statements as evidence that the bank executed a transfer (ADR 13). */
+/** The imported bank statements as evidence that the bank executed a transfer, or gave it back (ADR 13). */
 class SettlementEvidence(
     private val transactions: TransactionRunner,
     private val transfers: TransferRepository,
@@ -39,9 +39,22 @@ class SettlementEvidence(
         statement: BankStatement,
         entry: BankEntryReference,
         transfer: Transfer,
-    ): Boolean {
+    ): Boolean = (proposal(statement, entry, transfer) as? ReconciliationProposal.Match)?.transfer?.id == transfer.id
+
+    /** Whether reconciliation proposes to record the return of [transfer] from [entry]: [supports], for returns. */
+    fun showsReturn(
+        statement: BankStatement,
+        entry: BankEntryReference,
+        transfer: Transfer,
+    ): Boolean =
+        (proposal(statement, entry, transfer) as? ReconciliationProposal.ReturnToRecord)?.transfer?.id == transfer.id
+
+    private fun proposal(
+        statement: BankStatement,
+        entry: BankEntryReference,
+        transfer: Transfer,
+    ): ReconciliationProposal {
         val account = checkNotNull(accounts.findById(transfer.details.debtorAccountId)) { "Unknown account" }
-        val proposal = reconciler.proposals(statement, account)[entry.entryNumber - 1]
-        return proposal is ReconciliationProposal.Match && proposal.transfer.id == transfer.id
+        return reconciler.proposals(statement, account)[entry.entryNumber - 1]
     }
 }
